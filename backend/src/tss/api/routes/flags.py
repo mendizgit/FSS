@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tss.api.deps import get_config, get_session
 from tss.api.schemas.models import PauseOut
-from tss.control.flags import RESTART, RUN, news_on, telegram_on
+from tss.control.flags import HOLD, RESTART, RUN, news_on, telegram_on
 from tss.control.schedule import pause_state
 from tss.core.settings import AppConfig
 from tss.core.time import utc_now
@@ -54,6 +54,7 @@ async def set_flag(
 
 class RunIn(BaseModel):
     enabled: bool  # True = Start, False = Pause
+    hold: bool = False  # with enabled=False: Stop, no expiry until Start
 
 
 @router.post("/control/run", response_model=PauseOut)
@@ -65,10 +66,12 @@ async def set_run(
     """Dashboard Pause / Start. Pause holds until the next resume hour (05:00 IST) or Start;
     Start holds until the next pause hour (00:00 IST) or Pause. See control/schedule.pause_state."""
     now = utc_now()
+    hold = body.hold and not body.enabled
     await ops.set_flag(session, RUN, body.enabled, now)
+    await ops.set_flag(session, HOLD, hold, now)
     await session.commit()
     q = cfg.thresholds.quiet_hours
-    state = pause_state(now, body.enabled, now, q.pause_hour_ist, q.resume_hour_ist)
+    state = pause_state(now, body.enabled, now, q.pause_hour_ist, q.resume_hour_ist, hold)
     return PauseOut(
         paused=state.paused, manual=state.manual, reason=state.reason, until=state.until
     )

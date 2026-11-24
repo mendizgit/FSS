@@ -41,6 +41,7 @@ def pause_state(
     override_at: datetime | None,
     pause_hour: int,
     resume_hour: int,
+    hold: bool = False,
 ) -> PauseState:
     """Daily pause [pause_hour, resume_hour) IST plus the dashboard's Pause / Start override.
 
@@ -48,6 +49,8 @@ def pause_state(
     the next pause hour, so a start inside the daily pause keeps running until that pause begins
     again. Afterwards the daily schedule applies.
     """
+    if hold:
+        return PauseState(True, "stopped by user, press Start to resume", None, True)
     daily = in_quiet_hours(now, pause_hour, resume_hour)
     if override_enabled is not None and override_at is not None:
         if override_enabled is False:

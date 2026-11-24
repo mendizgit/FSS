@@ -61,12 +61,21 @@ def build_scheduler(controller: Controller) -> AsyncIOScheduler:
         **common,
     )
     scheduler.add_job(
-        controller.fgi_paper_job,
+        controller.archive_job,
         "cron",
         minute="*/15",
-        second=40,
-        id="fgi_paper",
+        second=55,  # after the bar close; independent of the pipeline
+        id="archive",
         misfire_grace_time=450,
+        **common,
+    )
+    scheduler.add_job(
+        controller.macd_paper_job,
+        "cron",
+        minute="*",
+        second=5,  # just after each 1m bar close
+        id="macd_paper",
+        misfire_grace_time=50,
         **common,
     )
     scheduler.add_job(

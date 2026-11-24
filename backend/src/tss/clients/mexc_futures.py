@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -59,6 +60,19 @@ def parse_items[M: BaseModel](model: type[M], items: Any, path: str, operation: 
     return out
 
 
+@dataclass(frozen=True)
+class ContractSpec:
+    """Trading rules of one perpetual from the public detail endpoint (all fields required)."""
+
+    symbol: str
+    tick: float  # priceUnit
+    size: float  # contractSize (base coin per contract)
+    vol_unit: float
+    min_vol: float
+    maker: float
+    taker: float
+
+
 class MexcFuturesClient:
     def __init__(self, http: HttpClient, base_url: str = BASE_URL) -> None:
         self._http = http
@@ -79,6 +93,30 @@ class MexcFuturesClient:
         )
         data = envelope_data(body, path, "contract_detail")
         return parse_items(ContractDetail, data, path, "contract_detail")
+
+    async def contract_specs(self) -> dict[str, ContractSpec]:
+        """priceUnit / contractSize / volUnit / minVol / fees per symbol. A symbol missing any
+        of these fields is left out (never guessed)."""
+        path = "/api/v1/contract/detail"
+        body = await self._http.get_json(
+            self._base + path, component=COMPONENT, operation="contract_specs"
+        )
+        data = envelope_data(body, path, "contract_specs")
+        out: dict[str, ContractSpec] = {}
+        for d in data if isinstance(data, list) else []:
+            try:
+                out[d["symbol"]] = ContractSpec(
+                    d["symbol"],
+                    float(d["priceUnit"]),
+                    float(d["contractSize"]),
+                    float(d["volUnit"]),
+                    float(d["minVol"]),
+                    float(d["makerFeeRate"]),
+                    float(d["takerFeeRate"]),
+                )
+            except (KeyError, TypeError, ValueError):
+                continue
+        return out
 
     async def tickers(self) -> list[FuturesTicker]:
         path = "/api/v1/contract/ticker"

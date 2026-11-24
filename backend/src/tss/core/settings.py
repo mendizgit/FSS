@@ -72,42 +72,63 @@ class UniverseCfg(_Strict):
 
 class SignalsCfg(_Strict):
     majors: list[str]
-    min_other_factors: int = Field(default=2, ge=0, le=4)  # besides the mandatory 1H M trend
+    min_other_factors: int = Field(default=2, ge=0, le=4)  # stored v4 entry flags only (paper)
     alert_cooldown_minutes: int = Field(default=30, ge=0)  # per symbol and side
+    # candidate list: closed bars (newest included) in which a BUY/SELL/bullT/bearT/TD counts
+    window_bars_15m: int = Field(default=3, ge=1, le=9)
+    window_bars_1h: int = Field(default=2, ge=1, le=9)
+
+    @property
+    def windows(self) -> dict[str, int]:
+        return {"15m": self.window_bars_15m, "1h": self.window_bars_1h}
 
 
-class PaperCfg(_Strict):
-    """Dummy-money test of the 15m entry signals (analysis only: no orders, public prices)."""
-
-    enabled: bool = True
-    start_balance_usdt: float = Field(default=500, gt=0)
-    leverage: float = Field(default=10, ge=1)
-    margin_per_trade_usdt: float = Field(default=50, gt=0)
-    stop_pct: float = Field(default=1.0, gt=0)  # price move against the entry
-    reward_risk: float = Field(default=2.0, gt=0)  # target = reward_risk x stop distance
-    timeout_minutes: int = Field(default=240, gt=0)
-    fee_pct: float = Field(default=0.02, ge=0)  # per side, on notional
-    slippage_pct: float = Field(default=0.02, ge=0)  # per side, against the trade
-
-
-class FgiPaperCfg(_Strict):
-    """Dummy-money forward test of the FGI Pro strategy on the 15m chart (analysis only)."""
+class ArchiveCfg(_Strict):
+    """Market-data archive: closed bars kept in a separate database for backtests."""
 
     enabled: bool = False
-    pool_size: int = Field(default=80, gt=0)  # top USDT perpetuals by 24h turnover
-    start_balance_usdt: float = Field(default=500, gt=0)
-    leverage: float = Field(default=10, ge=1)
-    margin_per_trade_usdt: float = Field(default=50, gt=0)
-    max_open: int = Field(default=10, gt=0)
-    min_score: int = Field(default=4, ge=1, le=6)  # of the 6 confluence factors
-    adx_min: float = Field(default=35, gt=0)
-    use_4h: bool = False  # False: trend filter is the 1H SuperTrend only
-    stop_cap_pct: float = Field(default=2.0, gt=0)  # stop never wider than this from the entry
-    tp1_atr: float = Field(default=1.5, gt=0)
-    tp2_atr: float = Field(default=3.5, gt=0)
-    tp1_fraction: float = Field(default=0.5, gt=0, lt=1)
-    fee_pct: float = Field(default=0.02, ge=0)  # per side, on notional
-    slippage_pct: float = Field(default=0.02, ge=0)  # per side, against the trade
+    database: str = "tss_archive"
+    pool_size: int = Field(default=150, gt=0)  # top USDT perpetuals by 24h turnover
+    intervals: list[str] = Field(default_factory=lambda: ["5m", "15m", "1h", "4h"])
+    backfill_days: int = Field(default=90, gt=0)
+    concurrency: int = Field(default=4, gt=0, le=10)
+    keep_known: bool = True  # also keep syncing every symbol already archived (False = pool only)
+
+
+class MacdPaperCfg(_Strict):
+    """MACD triple-divergence paper test (dummy money, simulation only). Strategy rules are the
+    spec defaults in domain/macd_triple_div.py; only the run settings live here."""
+
+    enabled: bool = False
+    pool_size: int = Field(default=50, gt=0)  # top USDT perpetuals by 24h turnover
+    window_start_ist: str = Field(default="05:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    window_end_ist: str = Field(default="00:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    daily_profit_usdt: float = Field(default=100.0, gt=0)  # halt rest of the day at this net gain
+    daily_loss_pct: float = Field(
+        default=0.03, ge=0
+    )  # halt at this loss of start-of-day equity; 0 = no loss cap
+    start_balance_usdt: float = Field(default=300.0, gt=0)
+    max_leverage: float = Field(default=10.0, gt=0)
+    slippage_ticks: int = Field(default=1, ge=0)
+    require_level: bool = True
+    runner_mode: bool = False
+    max_catchup_minutes: int = Field(default=120, gt=0)  # bars replayed after a restart/gap
+    concurrency: int = Field(default=5, gt=0, le=10)
+
+    def window_utc_minutes(self) -> tuple[int, int]:
+        """Trading window as (start, end) minutes of the UTC day; end <= start means it wraps
+        past UTC midnight. IST is UTC+05:30 all year (no DST)."""
+
+        def conv(hhmm: str) -> int:
+            h, mi = hhmm.split(":")
+            return (int(h) * 60 + int(mi) - 330) % 1440
+
+        return conv(self.window_start_ist), conv(self.window_end_ist)
+
+    def in_window(self, minute_of_day_utc: int) -> bool:
+        a, b = self.window_utc_minutes()
+        t = minute_of_day_utc
+        return a <= t < b if a < b else (t >= a or t < b)
 
 
 class LiquidityCfg(_Strict):
@@ -170,8 +191,8 @@ class MexcCfg(_Strict):
 class Thresholds(_Strict):
     universe: UniverseCfg
     signals: SignalsCfg
-    paper: PaperCfg = Field(default_factory=PaperCfg)
-    paper_fgi: FgiPaperCfg = Field(default_factory=FgiPaperCfg)
+    archive: ArchiveCfg = Field(default_factory=ArchiveCfg)
+    macd_paper: MacdPaperCfg = Field(default_factory=MacdPaperCfg)
     liquidity: LiquidityCfg
     kline: KlineCfg
     momentum: MomentumCfg

@@ -26,8 +26,7 @@ def msg(**kw: object) -> str:
         "symbol": "UMA_USDT",
         "bias": "long",
         "trigger_timeframe": "15m",
-        "score": 4,
-        "factors": "ST,1H,EMA,DIV",
+        "factors": "15m bullT 1 · 1h TD 0",
         "trigger_bar_close_time": datetime(2026, 10, 6, 9, 15, tzinfo=UTC),  # 14:45 IST
         "against_htf": False,
     }
@@ -36,22 +35,21 @@ def msg(**kw: object) -> str:
 
 def test_long_message_is_exact() -> None:
     assert msg() == (
-        "<b>UMAUSDT.P</b>\nEntry : 🟢 Long\nTime : 15 min\n"
-        "Score : 4/5 (ST, 1H, EMA, DIV)\nBar close : 14:45 IST\n4H trend : ✓ With"
+        "<b>UMAUSDT.P</b>\nSignal : 🟢 Long\nEvent : 15m bullT 1 · 1h TD 0\n"
+        "Bar close : 14:45 IST\n4H trend : ✓ With"
     )
 
 
-def test_short_variant_and_missing_score() -> None:
-    short = msg(symbol="BTC_USDT", bias="short", score=3, factors="1H,EMA,SWP")
+def test_short_variant_and_missing_factors() -> None:
+    short = msg(symbol="BTC_USDT", bias="short", factors="1h bearT 1")
     assert short.splitlines() == [
         "<b>BTCUSDT.P</b>",
-        "Entry : 🔴 Short",
-        "Time : 15 min",
-        "Score : 3/5 (1H, EMA, SWP)",
+        "Signal : 🔴 Short",
+        "Event : 1h bearT 1",
         "Bar close : 14:45 IST",
         "4H trend : ✓ With",
     ]
-    assert "Score : —/5" in msg(score=None, factors=None)
+    assert "Event : 15 min" in msg(factors=None)
 
 
 def test_4h_line_is_informational_and_escaping() -> None:

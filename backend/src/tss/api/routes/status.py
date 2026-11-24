@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tss.api.deps import get_config, get_session
 from tss.api.schemas.models import AgentRunOut, PauseOut, StatusOut, UniverseSummaryOut
-from tss.control.flags import RUN, news_on, telegram_on
+from tss.control.flags import HOLD, RUN, news_on, telegram_on
 from tss.control.schedule import (
     next_news,
     next_pipeline,
@@ -46,12 +46,14 @@ async def status(session: Session, cfg: Config) -> StatusOut:
     tg_on = telegram_on(flags, cfg.settings.telegram_configured, cfg.settings.telegram_paused)
     q = cfg.thresholds.quiet_hours
     override = await ops.get_flag_row(session, RUN)
+    hold_row = await ops.get_flag_row(session, HOLD)
     pause = pause_state(
         now,
         override.enabled if override else None,
         override.updated_at if override else None,
         q.pause_hour_ist,
         q.resume_hour_ist,
+        bool(hold_row and hold_row.enabled),
     )
     return StatusOut(
         state="PAUSED" if pause.paused else (state.state if state else "UNKNOWN"),

@@ -165,13 +165,23 @@ export interface SignalRow {
   recent_events: RecentEvent[];
 }
 
+export interface SignalSetupHit {
+  timeframe: "15m" | "1h";
+  event: string; // BUY | SELL | BULL_T | BEAR_T | TD_BULL | TD_BEAR
+  bars_ago: number; // 0 = the timeframe's newest closed bar
+  minutes_ago: number; // minutes since that bar closed
+  bar_close_time: string; // UTC close of the bar the event printed on
+  against_htf: boolean | null;
+}
+
 export interface SignalSetup {
   bias: "long" | "short";
-  trigger_timeframe: "15m";
-  score: number; // factors met out of 5
-  factors: string; // e.g. "ST,1H,EMA"
-  against_htf: boolean | null; // vs the 4H SuperTrend, informational
-  minutes_ago: number; // minutes since the 15m bar closed
+  trigger_timeframe: "15m" | "1h"; // timeframe of the newest event
+  trigger_event: string;
+  hits: SignalSetupHit[]; // one per timeframe with an event of this bias (15m first)
+  against_htf: boolean | null; // of the newest event vs the 4H SuperTrend, informational
+  minutes_ago: number; // minutes since the newest event's bar closed
+  bar_close_time: string; // UTC close of the newest event's bar
 }
 
 export interface SignalSymbol {
@@ -188,66 +198,51 @@ export interface SignalsResponse {
   symbols: SignalSymbol[];
 }
 
-export interface PaperTrade {
+
+export interface MacdTrade {
   id: number;
   symbol: string;
-  side: "long" | "short";
-  status: "open" | "closed";
-  opened_at: string;
+  kind: string;
+  side: "LONG" | "SHORT";
+  units: number;
+  entry_at: string;
+  exit_at: string;
   entry_price: number;
-  stop_price: number;
-  target_price: number;
-  score: number | null;
-  factors: string | null;
-  against_htf: boolean | null;
-  flip_events: string | null;
-  flip_confirms: boolean;
-  mfe_pct: number | null;
-  mae_pct: number | null;
-  last_price: number | null;
-  unrealized_usdt: number | null;
-  closed_at: string | null;
-  exit_price: number | null;
-  exit_reason: string | null;
-  pnl_usdt: number | null;
-  r_multiple: number | null;
+  exit_price: number;
+  exit_reason: string;
+  pnl_usdt: number;
+  fees_usdt: number;
+  r_multiple: number;
+  fee_free: boolean;
 }
 
-export interface PaperGroup {
-  key: string;
+export interface MacdOrder {
+  status: "open" | "armed";
+  symbol: string;
+  side: "LONG" | "SHORT";
+  kind: string;
+  units: number;
+  entry: number;
+  stop: number;
+  tp1: number;
+  risk_usd: number | null;
+}
+
+export interface MacdPaperResponse {
+  enabled: boolean;
+  in_window: boolean;
+  window_utc: string;
+  start_balance_usdt: number;
+  equity: number;
+  day_pnl: number;
+  halted: string | null;
+  updated_at: string | null;
   trades: number;
   wins: number;
-  pnl_usdt: number;
-  avg_r: number;
-}
-
-export interface PaperSummary {
-  start_balance_usdt: number;
-  balance_usdt: number;
-  realized_usdt: number;
-  unrealized_usdt: number;
-  margin_in_use_usdt: number;
-  open_trades: number;
-  closed_trades: number;
-  wins: number;
-  win_rate_pct: number | null;
-  avg_r: number | null;
-  profit_factor: number | null;
-  max_drawdown_usdt: number;
-  leverage: number;
-  margin_per_trade_usdt: number;
-  stop_pct: number;
-  reward_risk: number;
-  timeout_minutes: number;
-}
-
-export interface PaperResponse {
-  summary: PaperSummary;
-  open: PaperTrade[];
-  closed: PaperTrade[];
-  by_score: PaperGroup[];
-  by_flip_confirm: PaperGroup[];
-  by_htf: PaperGroup[];
-  by_exit: PaperGroup[];
-  by_side: PaperGroup[];
+  net_pnl_usdt: number;
+  fees_usdt: number;
+  orders: MacdOrder[];
+  recent: MacdTrade[];
+  skips: Record<string, number>;
+  cancels: Record<string, number>;
 }

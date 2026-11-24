@@ -1,14 +1,14 @@
 "use client";
 
-import { FlaskConical, PanelRightClose, PanelRightOpen, RotateCw } from "lucide-react";
+import { PanelRightClose, PanelRightOpen, RotateCw } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ClassificationPanel } from "@/features/classification/classification-panel";
+import { MacdPaperPanel } from "@/features/macd-paper/macd-paper-panel";
 import { MoversPanel } from "@/features/movers/movers-panel";
-import { PaperPanel } from "@/features/paper/paper-panel";
 import { NewsPanel } from "@/features/news/news-panel";
 import { SignalsPanel } from "@/features/signals/signals-panel";
 import { useRestart, useSetFlag, useSetRun, useStatus } from "@/hooks/use-queries";
@@ -40,7 +40,6 @@ type MobileTab = "classification" | "market" | "news";
 /** Regions per Arch §11: >=1280 three columns; 768-1279 left + middle, news below; <768 tabs. */
 export function Dashboard() {
   const [tab, setTab] = useState<MobileTab>("classification");
-  const [paperOpen, setPaperOpen] = useState(false);
   const newsOpen = useSyncExternalStore(subscribeNews, readNewsOpen, () => true);
   const toggleNews = () => {
     const next = !newsOpen;
@@ -107,7 +106,7 @@ export function Dashboard() {
               variant="outline"
               size="sm"
               disabled={setRun.isPending}
-              onClick={() => setRun.mutate(status.pause.paused)}
+              onClick={() => setRun.mutate({ enabled: status.pause.paused })}
               title={
                 status.pause.paused
                   ? `${status.pause.reason ?? "Paused"}. Click to start now: it runs until 00:00 IST.`
@@ -120,18 +119,22 @@ export function Dashboard() {
               {status.pause.paused ? "Start system" : "Pause system"}
             </Button>
           ) : null}
+          {status && !status.pause.paused ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={setRun.isPending}
+              onClick={() => {
+                if (window.confirm("Stop the system? It stays stopped until you press Start system.")) setRun.mutate({ enabled: false, hold: true });
+              }}
+              title="Stop with no expiry: nothing runs until you press Start system."
+            >
+              <span aria-hidden className="size-2 rounded-sm bg-down" />
+              Stop
+            </Button>
+          ) : null}
           {flags ? flagButton("news", "News feed", flags.news, false) : null}
           {flags ? flagButton("telegram", "Telegram", flags.telegram, !status?.telegram_configured) : null}
-          <Button
-            variant={paperOpen ? "secondary" : "ghost"}
-            size="sm"
-            onClick={() => setPaperOpen((v) => !v)}
-            aria-pressed={paperOpen}
-            title="Dummy-money test of the 15m entry alerts"
-          >
-            <FlaskConical aria-hidden />
-            Paper
-          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -153,11 +156,6 @@ export function Dashboard() {
           <TabsTrigger value="news">News</TabsTrigger>
         </TabsList>
       </Tabs>
-      {paperOpen ? (
-        <main id="main" className="flex min-h-0 min-w-0 flex-1 flex-col p-2 md:p-3">
-          <PaperPanel />
-        </main>
-      ) : (
       <main
         id="main"
         className={cn(
@@ -173,13 +171,13 @@ export function Dashboard() {
         </div>
         <div className={cn("min-h-0 min-w-0 flex-col gap-3 md:max-xl:h-[78dvh]", show("market"))}>
           <SignalsPanel />
+          <MacdPaperPanel />
           <MoversPanel />
         </div>
         <div className={cn("min-h-0 min-w-0 flex-col md:col-span-2 md:max-xl:h-72 xl:col-span-1", show("news"))}>
           <NewsPanel />
         </div>
       </main>
-      )}
     </div>
   );
 }

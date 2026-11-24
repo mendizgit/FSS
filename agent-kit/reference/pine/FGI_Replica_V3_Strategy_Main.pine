@@ -1,0 +1,419 @@
+//@version=6
+// FGI Replica V3 - Strategy, Setup AB with 5m confirmation (2026-11-05)
+// MAIN SCRIPT (since 2026-11-05): the version for the trading bot. Copy: FGI_Replica_V3_Strategy_SetupAB.pine.
+// Runs on the 5m chart (exact entries at the confirming 5m close, for the bot) or on the 15m chart (same 5m
+// confirmation read from the 5m candles inside each bar; the fill is at the 15m bar close, for longer backtests).
+// Defaults = user's settings: capital 500, order size 10% of equity, commission 0.02%, MEXC perpetuals.
+// Previous main script (15m chart only): FGI_Replica_V3_Strategy_AB_15m_2026-10-31.pine.
+// Signal engine copied unchanged from the TradingView version of "FGI Replica V3" (v59):
+//   S / M / R (Range Filter [DW], Type 1, averaging on), trend / bullT / bearT, BUY / SELL with the RSI gate,
+//   TD (EMA 6 / 24 cross or SuperTrend 2.168 / 8 flip while both agree). Range Filter [DW] by DonovanWall:
+//   Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/).
+//
+// Timing: all 15m signals and filters are taken from the last CLOSED 15m bar (request with [1] and lookahead on),
+// so they are the same on both charts and do not repaint live. A closed 15m signal bar arms a setup; the 5m
+// candles after it (starting with the first 5m candle of the next 15m bar) are checked one by one.
+//
+// Symbol rules:
+//   - Base coins in the skip list (default BTC, ETH) are never traded.
+//   - One position at a time: while a trade (A or B) is open, new A and B signals on this symbol are skipped.
+//     TradingView runs a strategy per symbol, so limits across symbols (e.g. max open trades) belong in the bot.
+//
+// Shared signal-bar filters (long; short is the mirror image): close > M, 5m StochRSI K > D (last 5m candle of the
+// signal bar), local SuperTrend ATR 10 / x3 up (Setup B: input).
+// Setup A (long): BUY within the last 10 15m bars, no bearT since; filters pass on the signal bar; 4h block on
+//   (4h SuperTrend held >= 3 4h bars against the trade). Then the first 5m candle after the signal bar must close
+//   above the signal bar's high; entry at that close. Stop 1% from entry. ADX filter: input, off.
+//   Change from the 15m main script: an opposite flip on the trigger bar no longer cancels (it is not known yet at
+//   the first 5m close).
+// Setup B (long; user, 2026-11-05): a 15m TD bull or bullT candle (signal candle) that passes the filters and
+//   ADX(14) >= 25. Then one of the next 7 5m candles must close above the signal candle's high; entry at that
+//   close. If none does, the trade is skipped. An opposite TD / flip on a later closed 15m bar cancels.
+//   Stop at the signal candle's low (short: its high), fixed. Inputs: S / R line or % from entry instead.
+//   4h block off. bullT / bearT trigger on (2026-11-05: TD + flip +23.80 vs TD only +18.30 USDT, better on both
+//   symbol groups). Entry comment names the trigger ("TD" or "flip"; a bar with both counts as TD).
+// Priority: Setup A first. A new A signal bar replaces a waiting B setup.
+// One entry per BUY / SELL and per TD candle.
+// Exits (both): early break-even at +0.5% (stop to entry), TP1 +1% (50%), then stop to entry, TP2 +2% (rest).
+// margin_long / margin_short = 0: no margin-call rows (the stop caps the loss).
+// Commission 0.02% per fill (MEXC perpetuals).
+strategy("FGI Replica V3 - Strategy AB 5m confirm", shorttitle = "FGI-AB5", overlay = true,
+     initial_capital = 500, default_qty_type = strategy.percent_of_equity, default_qty_value = 10,
+     commission_type = strategy.commission.percent, commission_value = 0.02, slippage = 1,
+     margin_long = 0, margin_short = 0,
+     pyramiding = 0, calc_on_every_tick = false, process_orders_on_close = true,
+     max_bars_back = 500)
+
+// ══ Inputs: timeframes ════════════════════════════════════════════════════
+grpTf = "Timeframes"
+sigTF  = input.timeframe("15", "Signal timeframe (TD, BUY / SELL, filters)", group = grpTf)
+confTF = input.timeframe("5", "Confirmation timeframe (entry candles)", tooltip = "Run the strategy on this timeframe (exact entries) or on the signal timeframe (fill at the signal-timeframe bar close).", group = grpTf)
+
+// ══ Inputs: signal engine (same values as the indicator) ══════════════════
+grpRf = "S / M / R  -  Range Filter"
+rfType   = input.string("Type 1", "Filter type", options = ["Type 1", "Type 2"], group = grpRf)
+rfMov    = input.string("Close", "Movement source", options = ["Close", "Wicks"], group = grpRf)
+rfQty    = input.float(2.618, "Range size (x average change)", minval = 0.0000001, step = 0.001, group = grpRf)
+rfPer    = input.int(14, "Range period", minval = 1, group = grpRf)
+rfSmooth = input.bool(true, "Smooth range", group = grpRf)
+rfSmPer  = input.int(27, "Smoothing period", minval = 1, group = grpRf)
+rfAvg    = input.bool(true, "Average filter changes (COM setting)", group = grpRf)
+rfAvgN   = input.int(2, "Number of changes to average", minval = 1, group = grpRf)
+
+grpBs = "BUY / SELL (Setup A)"
+rsiLen   = input.int(14, "RSI length", minval = 2, group = grpBs)
+useGate  = input.bool(true, "Require RSI extreme before the flip (COM rule)", group = grpBs)
+gateBars = input.int(20, "RSI lookback bars", minval = 1, group = grpBs)
+buyOS    = input.float(30.0, "BUY: RSI was at or below", group = grpBs)
+sellOB   = input.float(70.0, "SELL: RSI was at or above", group = grpBs)
+
+grpTd = "TD (Setup B, indicator settings)"
+ema1Len  = input.int(6, "EMA 1 length (fast)", minval = 1, group = grpTd)
+ema2Len  = input.int(24, "EMA 2 length (slow)", minval = 1, group = grpTd)
+tdMult   = input.float(2.168, "TD SuperTrend multiplier", minval = 0.1, step = 0.1, group = grpTd)
+tdLen    = input.int(8, "TD SuperTrend ATR length", minval = 1, group = grpTd)
+
+grpSt = "SuperTrend"
+stMult   = input.float(3.0, "Local SuperTrend multiplier", minval = 0.1, step = 0.001, group = grpSt)
+stLen    = input.int(10, "Local SuperTrend ATR length", minval = 1, group = grpSt)
+htfMult  = input.float(3.0, "4h SuperTrend multiplier", minval = 0.1, step = 0.1, group = grpSt)
+htfLen   = input.int(10, "4h SuperTrend ATR length", minval = 1, group = grpSt)
+htfTF    = input.timeframe("240", "Higher-timeframe SuperTrend: timeframe", group = grpSt)
+
+// ══ Inputs: general ═══════════════════════════════════════════════════════
+grpGen = "General"
+sideIn   = input.string("Both", "Direction", options = ["Both", "Long only", "Short only"], group = grpGen)
+skipList = input.string("BTC,ETH", "Never trade these base coins (comma-separated)", group = grpGen)
+mOn      = input.bool(true, "Close above M (long) / below M (short)", group = grpGen)
+stOn     = input.bool(true, "Setup A: local SuperTrend up (long) / down (short)", group = grpGen)
+srOn     = input.bool(true, "StochRSI K > D (long) / K < D (short) on the confirmation timeframe", group = grpGen)
+adxLen   = input.int(14, "ADX length", minval = 2, group = grpGen)
+
+// ══ Inputs: Setup A ═══════════════════════════════════════════════════════
+grpA = "Setup A (BUY / SELL)"
+aOn       = input.bool(true, "Trade Setup A", group = grpA)
+aBars     = input.int(10, "N: signal-timeframe bars after BUY / SELL (signal bar counts)", minval = 1, group = grpA)
+aCandles  = input.int(1, "5m candles to wait for the close beyond the signal bar", minval = 1, maxval = 3, group = grpA)
+aLevel    = input.string("High / Low", "Level: close beyond the signal bar's", options = ["High / Low", "Close"], group = grpA)
+aSlPct    = input.float(1.0, "Stop loss (% from entry)", minval = 0.05, step = 0.05, group = grpA)
+aHtfBlock = input.bool(true, "Block against the 4h SuperTrend once it has held for N 4h bars", group = grpA)
+aHtfMin   = input.int(3, "N: 4h bars", minval = 1, group = grpA)
+aAdxOn    = input.bool(false, "ADX at or above the minimum", group = grpA)
+aAdxMin   = input.float(25.0, "ADX minimum", minval = 0.0, step = 1.0, group = grpA)
+
+// ══ Inputs: Setup B ═══════════════════════════════════════════════════════
+grpB = "Setup B (TD candle + 5m break)"
+bOn       = input.bool(true, "Trade Setup B", group = grpB)
+bTdOn     = input.bool(true, "Trigger: TD", group = grpB)
+bFlipOn   = input.bool(true, "Trigger: bullT / bearT (M trend flip)", group = grpB)
+bCandles  = input.int(7, "5m candles to wait for the close beyond the TD candle's high / low", minval = 1, maxval = 30, group = grpB)
+bSlMode   = input.string("TD candle low / high", "Stop method", options = ["TD candle low / high", "S / R line", "% from entry"], tooltip = "TD candle: long stop at the TD candle's low, short stop at its high, kept fixed.", group = grpB)
+bSlPct    = input.float(1.0, "Stop loss (% from entry, if chosen)", minval = 0.05, step = 0.05, group = grpB)
+bHtfBlock = input.bool(false, "Block against the 4h SuperTrend once it has held for N 4h bars", group = grpB)
+bHtfMin   = input.int(3, "N: 4h bars", minval = 1, group = grpB)
+bAdxOn    = input.bool(true, "ADX at or above the minimum", group = grpB)
+bAdxMin   = input.float(25.0, "ADX minimum", minval = 0.0, step = 1.0, group = grpB)
+bStOn     = input.bool(true, "Local SuperTrend up (long) / down (short)", group = grpB)
+
+grpSr = "StochRSI (filter)"
+srRsiLen = input.int(14, "RSI length", minval = 1, group = grpSr)
+srStoch  = input.int(14, "Stochastic length", minval = 1, group = grpSr)
+srK      = input.int(3, "K smoothing", minval = 1, group = grpSr)
+srD      = input.int(3, "D smoothing", minval = 1, group = grpSr)
+
+grpEx = "Exits (both setups)"
+tp1Pct     = input.float(1.0, "TP1 (% from entry)", minval = 0.01, step = 0.1, group = grpEx)
+tp2Pct     = input.float(2.0, "TP2 (% from entry)", minval = 0.01, step = 0.1, group = grpEx)
+tp1Qty     = input.float(50.0, "TP1 closes (% of position)", minval = 1.0, maxval = 99.0, step = 5.0, group = grpEx)
+beOn       = input.bool(true, "Move the stop to the entry price after TP1", group = grpEx)
+beEarlyPct = input.float(0.5, "Move the stop to the entry price once the trade has been this % in profit (0 = off)", minval = 0.0, step = 0.1, group = grpEx)
+
+// ══ Chart timeframe check ═════════════════════════════════════════════════
+if barstate.isfirst and timeframe.period != confTF and timeframe.period != sigTF
+    runtime.error("Run this strategy on the " + confTF + " or the " + sigTF + " chart.")
+
+// ══ Symbol skip list ══════════════════════════════════════════════════════
+isSkipped() =>
+    bool hit = false
+    string base = str.upper(syminfo.basecurrency)
+    for c in str.split(skipList, ",")
+        string coin = str.upper(str.replace_all(c, " ", ""))
+        if coin != "" and (base == coin or (base == "" and str.startswith(syminfo.ticker, coin + "USDT")))
+            hit := true
+    hit
+
+bool symSkipped = isSkipped()
+
+// ══ Signal engine on the signal timeframe (copied unchanged) ══════════════
+condEma(float x, bool cond, int n) =>
+    var float e = na
+    if cond and not na(x)
+        e := na(e) ? x : e + (x - e) * 2.0 / (n + 1)
+    e
+
+// Values of the previous (closed) signal-timeframe bar; requested with lookahead on, so no repainting.
+engine() =>
+    // S / M / R: Range Filter [DW]
+    float rfH   = rfMov == "Wicks" ? high : close
+    float rfL   = rfMov == "Wicks" ? low : close
+    float rfX   = (rfH + rfL) / 2.0
+    float rfAC  = ta.ema(math.abs(rfX - rfX[1]), rfPer)
+    float rfRng = rfQty * rfAC
+    float rfR   = rfSmooth ? ta.ema(rfRng, rfSmPer) : rfRng
+    var float rfFilt = na
+    float rfPrev = na(rfFilt) ? rfX : rfFilt
+    float rfNext = rfPrev
+    if not na(rfR)
+        if rfType == "Type 1"
+            if rfH - rfR > rfPrev
+                rfNext := rfH - rfR
+            if rfL + rfR < rfPrev
+                rfNext := rfL + rfR
+        else
+            if rfH >= rfPrev + rfR
+                rfNext := rfPrev + math.floor(math.abs(rfH - rfPrev) / rfR) * rfR
+            if rfL <= rfPrev - rfR
+                rfNext := rfPrev - math.floor(math.abs(rfL - rfPrev) / rfR) * rfR
+    rfFilt := rfNext
+    bool rfMoved = rfFilt != rfFilt[1]
+    float lineM = rfAvg ? condEma(rfFilt, rfMoved, rfAvgN) : rfFilt
+    float lineR = rfAvg ? condEma(rfFilt + rfR, rfMoved, rfAvgN) : rfFilt + rfR
+    float lineS = rfAvg ? condEma(rfFilt - rfR, rfMoved, rfAvgN) : rfFilt - rfR
+    var int trend = 0
+    trend := lineM > lineM[1] ? 1 : lineM < lineM[1] ? -1 : trend
+    // TD
+    float ema1 = ta.ema(close, ema1Len)
+    float ema2 = ta.ema(close, ema2Len)
+    bool ctUp = ema1 > ema2
+    [stTd, dirTd] = ta.supertrend(tdMult, tdLen)
+    bool tdLocBull = dirTd < 0
+    bool tdLocBear = dirTd > 0
+    bool ctBullFlip = ctUp and not ctUp[1]
+    bool ctBearFlip = not ctUp and ctUp[1]
+    bool tdStBullFlip = tdLocBull and not tdLocBull[1]
+    bool tdStBearFlip = tdLocBear and not tdLocBear[1]
+    bool tdBull = (ctBullFlip or tdStBullFlip) and ctUp and tdLocBull
+    bool tdBear = (ctBearFlip or tdStBearFlip) and not ctUp and tdLocBear
+    // Local SuperTrend
+    [_, dirLoc] = ta.supertrend(stMult, stLen)
+    // Trend flips, BUY / SELL
+    float rsiD    = ta.rsi(close, rsiLen)
+    float rsiLow  = ta.lowest(rsiD, gateBars + 1)
+    float rsiHigh = ta.highest(rsiD, gateBars + 1)
+    bool bullT   = trend == 1 and trend[1] == -1
+    bool bearT   = trend == -1 and trend[1] == 1
+    bool buySig  = bullT and (not useGate or rsiLow <= buyOS)
+    bool sellSig = bearT and (not useGate or rsiHigh >= sellOB)
+    [_, _, adxV] = ta.dmi(adxLen, adxLen)
+    int bsBuy  = nz(ta.barssince(buySig), 9999)
+    int bsSell = nz(ta.barssince(sellSig), 9999)
+    int bsBull = nz(ta.barssince(bullT), 9999)
+    int bsBear = nz(ta.barssince(bearT), 9999)
+    int buyT  = nz(ta.valuewhen(buySig, time, 0), -1)
+    int sellT = nz(ta.valuewhen(sellSig, time, 0), -1)
+    [time[1], high[1], low[1], close[1], lineM[1], lineS[1], lineR[1], trend[1], tdBull[1], tdBear[1], bullT[1],
+     bearT[1], buySig[1], sellSig[1], dirLoc[1], adxV[1], bsBuy[1], bsSell[1], bsBull[1], bsBear[1], buyT[1], sellT[1]]
+
+[sTime, sHigh, sLow, sClose, sM, sS, sR, sTrend, sTdBull, sTdBear, sBullT, sBearT, sBuy, sSell, sDirLoc, sAdx,
+ sBsBuy, sBsSell, sBsBull, sBsBear, sBuyT, sSellT] = request.security(syminfo.tickerid, sigTF, engine(), lookahead = barmerge.lookahead_on)
+
+// A signal-timeframe bar has just closed: first chart bar of the next signal-timeframe bar
+bool newSig = not na(sTime) and sTime != nz(sTime[1], -1)
+
+// 4h SuperTrend: direction and age (bars since its last flip, flip bar = 1) of the last closed 4h bar
+htfDirAge() =>
+    [_, d] = ta.supertrend(htfMult, htfLen)
+    int age = nz(ta.barssince(d != d[1]), 9998) + 1
+    [d[1], age[1]]
+
+[dirHTF, ageHTF] = request.security(syminfo.tickerid, htfTF, htfDirAge(), lookahead = barmerge.lookahead_on)
+
+// StochRSI on the confirmation timeframe; [1] below = last 5m candle of the closed signal bar
+stochRsiKD() =>
+    float r = ta.rsi(close, srRsiLen)
+    float k = ta.sma(ta.stoch(r, r, r, srStoch), srK)
+    float d = ta.sma(k, srD)
+    [k, d]
+
+[srKv, srDv] = request.security(syminfo.tickerid, confTF, stochRsiKD())
+
+// Confirmation-timeframe closes inside the current chart bar, oldest first (one close on the 5m chart)
+array<float> confCloses = request.security_lower_tf(syminfo.tickerid, confTF, close)
+
+// ══ Signal-bar conditions (evaluated when a signal bar has just closed) ═══
+bool sLocBull = sDirLoc < 0
+bool sLocBear = sDirLoc > 0
+bool htfBull = dirHTF[1] < 0
+bool htfBear = dirHTF[1] > 0
+int  htfAge  = ageHTF[1]
+bool kAboveD = srKv[1] > srDv[1]
+bool kBelowD = srKv[1] < srDv[1]
+
+bool allowLong  = not symSkipped and sideIn != "Short only"
+bool allowShort = not symSkipped and sideIn != "Long only"
+bool filtLong  = (not mOn or sClose > sM) and (not srOn or kAboveD)
+bool filtShort = (not mOn or sClose < sM) and (not srOn or kBelowD)
+
+// Setup A
+var int usedBuyT  = -2   // one entry per BUY / SELL
+var int usedSellT = -2
+bool winALong  = sBsBuy < aBars and sBsBear > sBsBuy
+bool winAShort = sBsSell < aBars and sBsBull > sBsSell
+bool aLongSetup  = aOn and allowLong and winALong and sBuyT != usedBuyT and filtLong and (not stOn or sLocBull)
+     and (not aAdxOn or sAdx >= aAdxMin) and not (aHtfBlock and htfBear and htfAge >= aHtfMin)
+bool aShortSetup = aOn and allowShort and winAShort and sSellT != usedSellT and filtShort and (not stOn or sLocBear)
+     and (not aAdxOn or sAdx >= aAdxMin) and not (aHtfBlock and htfBull and htfAge >= aHtfMin)
+
+// Setup B: the closed signal bar itself is the TD (or flip) candle
+bool trigLong  = (bTdOn and sTdBull) or (bFlipOn and sBullT)
+bool trigShort = (bTdOn and sTdBear) or (bFlipOn and sBearT)
+string bSlStr = bSlMode
+bool bLongSetup  = bOn and allowLong and trigLong and filtLong and (not bStOn or sLocBull)
+     and (bSlStr != "S / R line" or sS < sClose) and (not bAdxOn or sAdx >= bAdxMin)
+     and not (bHtfBlock and htfBear and htfAge >= bHtfMin)
+bool bShortSetup = bOn and allowShort and trigShort and filtShort and (not bStOn or sLocBear)
+     and (bSlStr != "S / R line" or sR > sClose) and (not bAdxOn or sAdx >= bAdxMin)
+     and not (bHtfBlock and htfBull and htfAge >= bHtfMin)
+
+// ══ Orders ════════════════════════════════════════════════════════════════
+var string posSetup = ""   // "A" or "B": setup of the open position
+var float  posStop  = na   // fixed stop price of a Setup B position (TD candle or S / R line)
+
+initStopFor(bool isLong, float entryPx) =>
+    bool fixedMode = posSetup == "B" and bSlStr != "% from entry"
+    float pct = posSetup == "A" ? aSlPct : bSlPct
+    fixedMode ? posStop : isLong ? entryPx * (1 - pct / 100) : entryPx * (1 + pct / 100)
+
+// Places / updates the exits of the open (or pending) entry. tp1Done = TP1 has filled for this position.
+placeExits(bool isLong, float entryPx, bool tp1Done, bool earlyBe) =>
+    string id = isLong ? "L" : "S"
+    float initStop = initStopFor(isLong, entryPx)
+    bool atEntry = (tp1Done and beOn) or earlyBe
+    float stopPx = atEntry ? entryPx : initStop
+    string slTxt = atEntry ? "BE" : "SL"
+    float tp1 = isLong ? entryPx * (1 + tp1Pct / 100) : entryPx * (1 - tp1Pct / 100)
+    float tp2 = isLong ? entryPx * (1 + tp2Pct / 100) : entryPx * (1 - tp2Pct / 100)
+    if not tp1Done
+        strategy.exit(id + " TP1", id, qty_percent = tp1Qty, limit = tp1, stop = stopPx, comment_profit = "TP1", comment_loss = slTxt)
+    strategy.exit(id + " TP2", id, limit = tp2, stop = stopPx, comment_profit = "TP2", comment_loss = slTxt)
+
+bool flat = strategy.position_size == 0
+
+// Armed setup waiting for its confirmation candle (one at a time)
+var string armSetup = ""     // "A" / "B" / ""
+var int    armDir   = 0
+var float  armLvl   = na     // level the confirmation close must pass
+var int    armLeft  = 0      // confirmation candles left
+var int    armTotal = 0
+var int    armSig   = na     // id of the BUY / SELL (its bar time) or of the TD candle (its bar time)
+var float  armStop  = na     // Setup B: TD candle low (long) / high (short)
+var string armTrig  = ""     // Setup B trigger of the signal bar: "TD" or "flip"
+var float  armS     = na     // S / R line of the signal bar (Setup B, S / R stop)
+var float  armR     = na
+
+// 1. A signal bar has just closed: Setup A arm expires; opposite signals cancel a waiting Setup B; new arms.
+if newSig
+    if armSetup == "A"
+        armSetup := ""
+    if armSetup == "B" and ((armDir == 1 and (sTdBear or sBearT)) or (armDir == -1 and (sTdBull or sBullT)))
+        armSetup := ""
+    if flat
+        if aLongSetup or aShortSetup
+            armSetup := "A"
+            armDir   := aLongSetup ? 1 : -1
+            armLvl   := aLevel == "Close" ? sClose : aLongSetup ? sHigh : sLow
+            armLeft  := aCandles
+            armTotal := aCandles
+            armSig   := aLongSetup ? sBuyT : sSellT
+        else if bLongSetup or bShortSetup
+            armSetup := "B"
+            armDir   := bLongSetup ? 1 : -1
+            armLvl   := bLongSetup ? sHigh : sLow
+            armLeft  := bCandles
+            armTotal := bCandles
+            armSig   := sTime
+            armStop  := bLongSetup ? sLow : sHigh
+            armTrig  := (bLongSetup ? (bTdOn and sTdBull) : (bTdOn and sTdBear)) ? "TD" : "flip"
+            armS     := sS
+            armR     := sR
+    else
+        armSetup := ""
+if armSetup == ""
+    armDir := 0
+
+// 2. Confirmation candles of this chart bar, oldest first
+int    enterDir   = 0
+string enterSetup = ""
+int    enterCandle = 0
+if flat and armDir != 0
+    int n = array.size(confCloses)
+    if n > 0
+        for i = 0 to n - 1
+            if armLeft <= 0
+                break
+            float c = array.get(confCloses, i)
+            armLeft -= 1
+            if armDir == 1 ? c > armLvl : c < armLvl
+                enterDir    := armDir
+                enterSetup  := armSetup
+                enterCandle := armTotal - armLeft
+                break
+    if enterDir != 0 or armLeft <= 0
+        armSetup := ""
+        armDir   := 0
+else if not flat
+    armSetup := ""
+    armDir   := 0
+
+if enterDir != 0
+    bool isL = enterDir == 1
+    if enterSetup == "A"
+        if isL
+            usedBuyT := armSig
+        else
+            usedSellT := armSig
+    posSetup := enterSetup
+    posStop  := bSlStr == "S / R line" ? (isL ? armS : armR) : armStop
+    strategy.entry(isL ? "L" : "S", isL ? strategy.long : strategy.short, comment = enterSetup + (isL ? " L " : " S ") + (enterSetup == "B" ? armTrig + " " : "") + "5m #" + str.tostring(enterCandle))
+    placeExits(isL, close, false, false)
+
+// While in a position: exits priced from the real fill; after TP1 the stop moves to the entry price.
+// A partial exit of the open position is a closed trade with the same entry bar as the open trade.
+bool inPos = strategy.position_size != 0
+bool tp1Done = inPos and strategy.closedtrades > 0
+     and strategy.closedtrades.entry_bar_index(strategy.closedtrades - 1) == strategy.opentrades.entry_bar_index(0)
+// Early break-even: the open trade's best run-up so far (bar highs / lows) reached beEarlyPct
+bool earlyBe = inPos and beEarlyPct > 0 and strategy.opentrades.max_runup_percent(0) >= beEarlyPct
+if inPos
+    placeExits(strategy.position_size > 0, strategy.position_avg_price, tp1Done, earlyBe)
+
+// ══ Plots ═════════════════════════════════════════════════════════════════
+// Signal-timeframe values belong to the previous signal bar; on the signal-timeframe chart they are drawn one bar back.
+int plotOff = timeframe.period == sigTF ? -1 : 0
+plot(sR, "R", color = #FF4242, linewidth = 1, style = plot.style_linebr, offset = plotOff)
+plot(sS, "S", color = #56C123, linewidth = 1, style = plot.style_linebr, offset = plotOff)
+plot(sM, "M", color = sTrend == 1 ? #2962FF : #FF4242, linewidth = 2, style = plot.style_linebr, offset = plotOff)
+plotshape(newSig and sBuy, "BUY", shape.triangleup, location.belowbar, #31BD4F, size = size.tiny, offset = plotOff)
+plotshape(newSig and sSell, "SELL", shape.triangledown, location.abovebar, #FF3E3E, size = size.tiny, offset = plotOff)
+plotshape(newSig and sTdBull, "TD bull", shape.triangleup, location.belowbar, color.green, size = size.tiny, offset = plotOff)
+plotshape(newSig and sTdBear, "TD bear", shape.triangledown, location.abovebar, color.red, size = size.tiny, offset = plotOff)
+plotshape(newSig and flat and aLongSetup, "Setup A long", shape.labelup, location.belowbar, color.new(#31BD4F, 0), text = "A", textcolor = color.white, size = size.small, offset = plotOff)
+plotshape(newSig and flat and aShortSetup, "Setup A short", shape.labeldown, location.abovebar, color.new(#FF3E3E, 0), text = "A", textcolor = color.white, size = size.small, offset = plotOff)
+plotshape(newSig and flat and not (aLongSetup or aShortSetup) and bLongSetup, "Setup B long", shape.labelup, location.belowbar, color.new(#1E88E5, 0), text = "B", textcolor = color.white, size = size.small, offset = plotOff)
+plotshape(newSig and flat and not (aLongSetup or aShortSetup) and bShortSetup, "Setup B short", shape.labeldown, location.abovebar, color.new(#FB8C00, 0), text = "B", textcolor = color.white, size = size.small, offset = plotOff)
+float stopNow = not inPos ? na : (tp1Done and beOn) or earlyBe ? strategy.position_avg_price
+     : initStopFor(strategy.position_size > 0, strategy.position_avg_price)
+plot(stopNow, "Stop", color = color.orange, style = plot.style_linebr)
+plot(armDir != 0 ? armLvl : na, "Entry level (waiting)", color = color.aqua, style = plot.style_circles, linewidth = 2)
+
+if symSkipped and barstate.islast
+    label.new(bar_index, high, "Setup AB: " + syminfo.basecurrency + " is in the skip list - no trades", style = label.style_label_down, color = color.gray, textcolor = color.white)
+
+// Data-window values (previous signal bar)
+plot(sBuy ? 1 : sSell ? -1 : 0, "chk BUY/SELL", display = display.data_window)
+plot(sTdBull ? 1 : sTdBear ? -1 : 0, "chk TD", display = display.data_window)
+plot(sBullT ? 1 : sBearT ? -1 : 0, "chk bullT/bearT", display = display.data_window)
+plot(sAdx, "chk ADX", display = display.data_window)
+plot(dirHTF, "chk 4h SuperTrend dir (-1 up)", display = display.data_window)
+plot(htfAge, "chk 4h SuperTrend age (4h bars)", display = display.data_window)
+plot(armLeft, "chk 5m candles left", display = display.data_window)

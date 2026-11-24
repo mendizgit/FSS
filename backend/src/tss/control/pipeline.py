@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime
 
+from tss.agents.archive import ArchiveAgent
 from tss.agents.base import (
     FAILED,
     PARTIAL,
@@ -19,13 +20,12 @@ from tss.agents.base import (
     is_db_unreachable,
 )
 from tss.agents.classification import ClassificationAgent
-from tss.agents.fgi_paper import FgiPaperAgent
 from tss.agents.kline_sync import KlineSyncAgent
+from tss.agents.macd_paper import MacdPaperAgent
 from tss.agents.momentum import MomentumAgent
 from tss.agents.movers import MoversAgent
 from tss.agents.news import NewsAgent
 from tss.agents.notifier import NotifierAgent
-from tss.agents.paper import PaperAgent
 from tss.agents.retention import RetentionAgent
 from tss.agents.setup import SetupAgent
 from tss.agents.signal import SignalAgent
@@ -34,7 +34,7 @@ from tss.agents.universe import UniverseAgent
 from tss.clients.rss import RssClient
 from tss.clients.telegram import TelegramClient
 from tss.control.breaker import CircuitBreaker
-from tss.control.flags import RESTART, RUN, news_on, telegram_on
+from tss.control.flags import HOLD, RESTART, RUN, news_on, telegram_on
 from tss.control.health import HealthInputs, evaluate
 from tss.control.schedule import PauseState, pause_state
 from tss.core.errors import DataSourceError, StorageError
@@ -49,10 +49,14 @@ FUTURES_AGENTS = frozenset({"universe", "snapshot", "kline_sync"})
 FUTURES_SOURCE = "mexc_futures"
 # retention keeps its own schedule
 PAUSABLE_JOBS = frozenset(
-    {"universe", "snapshot", "movers", "pipeline", "signal", "fgi_paper", "news"}
+    {"universe", "snapshot", "movers", "pipeline", "signal", "archive", "news"}
 )
 # jobs that need MEXC (directly, or because their input is a MEXC-fed cycle); news uses RSS
-MEXC_JOBS = frozenset({"universe", "snapshot", "movers", "pipeline", "signal", "fgi_paper"})
+# macd_paper is NOT pausable by the IST quiet hours (it follows its own UTC trading window) but
+# it needs MEXC and stops on the dashboard Stop button
+MEXC_JOBS = frozenset(
+    {"universe", "snapshot", "movers", "pipeline", "signal", "archive", "macd_paper"}
+)
 PROBE_FAILURES = 2  # consecutive failed probes before the system pauses
 PROBE_GAP_S = 2.0
 
@@ -82,8 +86,8 @@ class Controller:
                 NewsAgent(deps, rss),
                 SignalAgent(deps),
                 SetupAgent(deps),
-                PaperAgent(deps),
-                FgiPaperAgent(deps),
+                ArchiveAgent(deps),
+                MacdPaperAgent(deps),
                 NotifierAgent(deps, telegram),
             )
         }
@@ -105,15 +109,18 @@ class Controller:
         q = self.deps.config.thresholds.quiet_hours
         enabled: bool | None = None
         at: datetime | None = None
+        hold = False
         try:
             async with self.deps.session_factory() as session:
+                hold_row = await ops.get_flag_row(session, HOLD)
+                hold = bool(hold_row and hold_row.enabled)
                 row = await ops.get_flag_row(session, RUN)
                 if row is not None:
                     enabled, at = row.enabled, row.updated_at
         except Exception as exc:
             if is_db_unreachable(exc):
                 self.halt("database unreachable (control/pause_state)")
-        return pause_state(self.clock(), enabled, at, q.pause_hour_ist, q.resume_hour_ist)
+        return pause_state(self.clock(), enabled, at, q.pause_hour_ist, q.resume_hour_ist, hold)
 
     async def pause_watch_job(self) -> None:
         """Every 10 s: when the pause ends (Start pressed or 06:00), catch up immediately."""
@@ -414,8 +421,6 @@ class Controller:
             if outcome is not None and outcome.status in (SUCCESS, PARTIAL):
                 # new Long / Short setups, then (below) their Telegram alerts
                 await self.run_agent(self.agents["setup"], uuid.uuid4(), self.clock())
-                # dummy-money trades on those entries (before the notifier claims them)
-                await self.run_agent(self.agents["paper"], uuid.uuid4(), self.clock())
             s = self.deps.config.settings
             if (
                 self.telegram_enabled
@@ -437,11 +442,26 @@ class Controller:
                 self.halt("database unreachable (control/flags)")
             return {}
 
-    async def fgi_paper_job(self) -> None:
+    async def archive_job(self) -> None:
         async def go() -> None:
-            await self.run_agent(self.agents["fgi_paper"], uuid.uuid4(), self.clock())
+            await self.run_agent(self.agents["archive"], uuid.uuid4(), self.clock())
 
-        await self._exclusive("fgi_paper", go)
+        await self._exclusive("archive", go)
+
+    async def macd_paper_job(self) -> None:
+        async def go() -> None:
+            try:
+                async with self.deps.session_factory() as session:
+                    hold = await ops.get_flag_row(session, HOLD)
+            except Exception as exc:
+                if is_db_unreachable(exc):
+                    self.halt("database unreachable (control/macd_paper_job)")
+                return
+            if hold is not None and hold.enabled:
+                return  # stopped from the dashboard
+            await self.run_agent(self.agents["macd_paper"], uuid.uuid4(), self.clock())
+
+        await self._exclusive("macd_paper", go)
 
     async def news_job(self) -> None:
         async def go() -> None:

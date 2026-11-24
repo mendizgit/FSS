@@ -1,72 +1,92 @@
-"""15m entry signal rule (domain/setups.py): pure, no database."""
+"""Long / Short candidate rule (domain/setups.py): pure, no database."""
 
 from datetime import UTC, datetime, timedelta
 
 from tss.domain.setups import EventRef, TfView, classify, recent_events
 
-T15 = datetime(2026, 10, 7, 10, 0, tzinfo=UTC)  # close of the 15m bar
-T5 = T15 + timedelta(minutes=5)  # a newer 5m bar
+T15 = datetime(2026, 10, 7, 10, 0, tzinfo=UTC)  # close of the newest 15m bar
+T1H = datetime(2026, 10, 7, 10, 0, tzinfo=UTC)  # close of the newest 1h bar
+T5 = T15 + timedelta(minutes=5)
 
 
-def base(**kw: object) -> TfView:
-    fields: dict[str, object] = {
-        "entry_long": True,
-        "entry_short": False,
-        "long_score": 4,
-        "short_score": 1,
-        "long_factors": "ST,1H,EMA,DIV",
-        "short_factors": "SWP",
-        "htf_dir": -1,
-    }
-    return TfView("15m", T15, "UP", (), **{**fields, **kw})  # type: ignore[arg-type]
+def v15(*events: tuple[str, int], at: datetime = T15) -> TfView:
+    return TfView("15m", at, "UP", tuple(EventRef(e, a, False) for e, a in events))
 
 
-def stoch(direction: int, at: datetime = T5) -> TfView:
-    return TfView("5m", at, "UP", (), stoch_dir=direction)
+def v1h(*events: tuple[str, int], at: datetime = T1H) -> TfView:
+    return TfView("1h", at, "UP", tuple(EventRef(e, a, False) for e, a in events))
 
 
-def test_long_needs_base_entry_and_5m_stoch_agreement() -> None:
-    s = classify([base(), stoch(1)])
-    assert s is not None and s.bias == "long" and s.trigger_timeframe == "15m"
-    assert (s.score, s.factors, s.minutes_ago) == (4, "ST,1H,EMA,DIV", 5)
-    assert s.trigger_bar_close_time == T15
-    assert classify([base(), stoch(-1)]) is None  # K below D blocks a long
-    assert classify([base(), stoch(0)]) is None
-    assert classify([base(entry_long=False), stoch(1)]) is None  # SAR / score not met
+def v5(at: datetime = T5) -> TfView:
+    return TfView("5m", at, "UP", ())
 
 
-def test_short_is_the_mirror() -> None:
-    short = base(entry_long=False, entry_short=True, short_score=3, short_factors="1H,EMA,SWP")
-    s = classify([short, stoch(-1)])
-    assert s is not None and s.bias == "short" and s.score == 3
-    assert classify([short, stoch(1)]) is None
+def test_recent_bull_t_on_15m_is_a_long_candidate() -> None:
+    s = classify([v5(), v15(("BULL_T", 1)), v1h()])
+    assert s is not None and s.bias == "long"
+    assert (s.trigger.timeframe, s.trigger.event, s.trigger.bars_ago) == ("15m", "BULL_T", 1)
+    assert s.trigger_bar_close_time == T15 - timedelta(minutes=15)
+    assert s.minutes_ago == 20  # bar closed 10:45, freshest row (5m) closed 10:05
+    assert (s.score, s.factors) == (1, "15m bullT 1")
+
+
+def test_all_six_events_count_with_their_side() -> None:
+    for event, bias in (
+        ("BUY", "long"),
+        ("BULL_T", "long"),
+        ("TD_BULL", "long"),
+        ("SELL", "short"),
+        ("BEAR_T", "short"),
+        ("TD_BEAR", "short"),
+    ):
+        s = classify([v15((event, 0))])
+        assert s is not None and s.bias == bias, event
+
+
+def test_window_is_three_bars_on_15m_and_two_on_1h() -> None:
+    assert classify([v15(("BUY", 2))]) is not None  # 3rd bar back is still in
+    assert classify([v15(("BUY", 3))]) is None
+    assert classify([v1h(("SELL", 1))]) is not None
+    assert classify([v1h(("SELL", 2))]) is None
+    assert classify([v15(("BUY", 1))], {"15m": 1, "1h": 1}) is None  # configurable
+
+
+def test_both_timeframes_are_shown_side_by_side() -> None:
+    s = classify([v5(), v15(("BEAR_T", 2)), v1h(("TD_BEAR", 0))])
+    assert s is not None and s.bias == "short" and s.score == 2
+    assert [(h.timeframe, h.event) for h in s.hits] == [("15m", "BEAR_T"), ("1h", "TD_BEAR")]
+    assert s.factors == "15m bearT 2 · 1h TD 0"
+    assert s.trigger.timeframe == "1h" and s.trigger.bars_ago == 0  # 10:00 beats 09:30
+
+
+def test_newest_event_decides_the_side_and_the_other_side_is_not_listed() -> None:
+    s = classify([v15(("BULL_T", 0)), v1h(("SELL", 0))])  # same close time: the 15m wins
+    assert s is not None and s.bias == "long" and [h.timeframe for h in s.hits] == ["15m"]
+    s = classify([v15(("BEAR_T", 2)), v1h(("BUY", 0))])  # 1h event closed 10:00, 15m one 09:30
+    assert s is not None and s.bias == "long" and s.trigger.timeframe == "1h"
+
+
+def test_newest_event_of_the_timeframe_is_the_one_shown() -> None:
+    s = classify([v15(("BUY", 0), ("BUY", 2))])
+    assert s is not None and s.hits[0].bars_ago == 0
 
 
 def test_4h_trend_is_reported_never_a_filter() -> None:
-    assert classify([base(htf_dir=-1), stoch(1)]).against_htf is False  # type: ignore[union-attr]
-    assert classify([base(htf_dir=1), stoch(1)]).against_htf is True  # type: ignore[union-attr]
-    assert classify([base(htf_dir=0), stoch(1)]).against_htf is None  # type: ignore[union-attr]
-    short = base(entry_long=False, entry_short=True, htf_dir=1)
-    assert classify([short, stoch(-1)]).against_htf is False  # type: ignore[union-attr]
+    against = TfView("15m", T15, "UP", (EventRef("BUY", 0, True),))
+    assert classify([against]).against_htf is True  # type: ignore[union-attr]
+    td = TfView("15m", T15, "UP", (EventRef("TD_BULL", 0, None),))
+    assert classify([td]).against_htf is None  # type: ignore[union-attr]
 
 
-def test_rows_out_of_step_or_missing_give_no_entry() -> None:
-    assert classify([base()]) is None  # no 5m row
-    assert classify([stoch(1)]) is None  # no 15m row
-    assert classify([base(), stoch(1, T15 - timedelta(minutes=5))]) is None  # 5m older than 15m
-    assert classify([base(), stoch(1, T15 + timedelta(minutes=20))]) is None  # 15m row stale
-    assert classify([base(), stoch(1, T15 + timedelta(minutes=15))]) is not None
-
-
-def test_both_sides_true_is_a_conflict() -> None:
-    both = base(entry_short=True)
-    assert classify([both, stoch(1)]) is not None  # stoch picks one side only
-    assert classify([base(entry_long=True, entry_short=True), stoch(0)]) is None
-
-
-def test_pre_v3_rows_have_no_entry() -> None:
-    legacy = TfView("15m", T15, "UP", ())
-    assert classify([legacy, stoch(1)]) is None
+def test_stale_or_missing_rows_give_no_candidate() -> None:
+    assert classify([]) is None
+    assert classify([v5()]) is None  # only 5m, never a source
+    assert classify([v15()]) is None  # no events
+    old_15m = v15(("BUY", 0), at=T5 - timedelta(minutes=40))  # 15m row stopped updating
+    assert classify([v5(), old_15m]) is None
+    assert classify([v5(), v15(("BUY", 0), at=T5 - timedelta(minutes=30))]) is not None
+    stale_1h = v1h(("SELL", 0), at=T5 - timedelta(minutes=80))
+    assert classify([v5(), stale_1h]) is None
 
 
 def test_recent_events_merges_the_newest_event() -> None:

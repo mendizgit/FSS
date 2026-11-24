@@ -1,13 +1,25 @@
 # Manual denylist: contracts excluded from the whole system (pool, signals, alerts, paper trades).
 # Crypto coins only: no contracts backed by the stock, index, commodity or FX markets (user, 2026-10-28).
-symbols:                            # commodity / index / gold contracts
+symbols:                            # commodity / index / gold contracts, leveraged-ETF / stock-backed
   - COPPER_USDT
+  - KORU_USDT
+  - LEAD_USDT
   - NAS100_USDT
+  - NICKEL_USDT
+  - SNXX_USDT
+  - SOXL_USDT
+  - SOXS_USDT
   - SILVER_USDT
   - SPX500_USDT
   - UKOIL_USDT
+  - US30_USDT
   - USOIL_USDT
   - XAU_USDT
   - XAUT_USDT
+  - TESLA_USDT
+  - SPY_USDT
+  - NVIDIA_USDT
+  - MUU_USDT
+  - DRAM_USDT
 suffixes:                           # tokenized stocks (AAPLSTOCK_USDT, ...)
   - STOCK_USDT

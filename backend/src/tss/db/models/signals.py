@@ -59,11 +59,12 @@ class SignalEvent(Base):
 
 
 class SignalSetup(Base):
-    """Latest 15m entry signal (Long / Short) per symbol, for Telegram alerts (domain/setups.py).
+    """Latest Long / Short candidate per symbol (recent BUY/SELL/bullT/bearT/TD).
 
     Alert on the rising edge only (notified_at NULL -> claimed -> sent), at most once per symbol and
-    side per cooldown (last_long_alert_at / last_short_alert_at). trigger_event, htf_event and
-    htf_bars_ago belong to the replaced event-based rule and stay NULL for entry signals.
+    side per cooldown (last_long_alert_at / last_short_alert_at). trigger_event is the newest event
+    (NULL on rows of the replaced v4 entry rule), factors the per-timeframe text '15m bullT 1 · 1h
+    TD 0' (bars ago), score the number of agreeing timeframes. htf_event / htf_bars_ago are legacy.
     """
 
     __tablename__ = "signal_setups"
@@ -73,7 +74,7 @@ class SignalSetup(Base):
     bias: Mapped[str] = mapped_column(String(5))
     active: Mapped[bool] = mapped_column(Boolean)
     trigger_timeframe: Mapped[str] = mapped_column(String(4))
-    trigger_event: Mapped[str | None] = mapped_column(String(8), nullable=True)  # legacy
+    trigger_event: Mapped[str | None] = mapped_column(String(8), nullable=True)  # newest event
     trigger_bar_close_time: Mapped[datetime] = mapped_column(UTCDateTime)
     against_htf: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     htf_event: Mapped[str | None] = mapped_column(String(8), nullable=True)  # legacy

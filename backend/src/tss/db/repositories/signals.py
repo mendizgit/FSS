@@ -184,7 +184,7 @@ def setup_row(
         "bias": setup.bias,
         "active": True,
         "trigger_timeframe": setup.trigger_timeframe,
-        "trigger_event": None,
+        "trigger_event": setup.trigger.event,
         "trigger_bar_close_time": setup.trigger_bar_close_time,
         "against_htf": setup.against_htf,
         "htf_event": None,

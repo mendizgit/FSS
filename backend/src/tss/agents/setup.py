@@ -1,7 +1,8 @@
-"""F10a Entry tracker: keeps signal_setups (latest 15m Long / Short entry per symbol) up to date.
+"""F10a Candidate tracker: keeps signal_setups (Long / Short candidate per symbol) up to date.
 
-Runs right after every signal run. It decides which entries are NEW (exactly the ones the
-Notifier then sends to Telegram): an alert needs a rising edge (the entry was not active on the
+Runs right after every signal run. A candidate is a coin with a recent BUY / SELL / bullT / bearT /
+TD on the 15m or 1h chart (domain/setups.py). It decides which candidates are NEW (exactly the ones
+the Notifier then sends to Telegram): an alert needs a rising edge (the coin was not listed on the
 previous run) and at most one alert per symbol and side within the cooldown. The dashboard tabs
 use the same rule (domain/setups.py). Majors are not tracked (own tab, no alerts).
 """
@@ -26,15 +27,17 @@ class SetupAgent(BaseAgent):
         scfg = self.deps.config.thresholds.signals
         majors = set(scfg.majors)
         cooldown = timedelta(minutes=scfg.alert_cooldown_minutes)
+        windows = scfg.windows
         symbols = sorted(await live_symbols(self.deps.session_factory, majors) - majors)
         async with self.deps.session_factory() as session:
             views = await signals_repo.load_views(session, symbols)
             existing = await signals_repo.get_setups(session)
-            # first run of the entry rule: record the current entries, do not alert them
-            baseline = not any(r.score is not None for r in existing.values())
+            # first run of this rule (older rules left rows without trigger_event or without
+            # factors text): record the current candidates, do not alert them
+            baseline = not any(r.trigger_event and r.factors for r in existing.values())
             current: dict[str, Setup] = {}
             for symbol in symbols:
-                setup = classify(views.get(symbol, []))
+                setup = classify(views.get(symbol, []), windows)
                 if setup is not None:
                     current[symbol] = setup
 

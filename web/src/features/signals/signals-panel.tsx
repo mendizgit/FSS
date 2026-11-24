@@ -33,7 +33,11 @@ export function SignalsPanel() {
   const run = status.data?.runs.find((r) => r.agent === "signal");
   const skipped = Object.keys((run?.meta?.skipped ?? {}) as Record<string, string>).length;
   const symbols = data?.symbols ?? [];
+  // newest 15m signal first; coins with only a 1h signal follow, newest first
+  const age15 = (s: SignalSymbol) =>
+    s.setup?.hits.find((h) => h.timeframe === "15m")?.minutes_ago ?? Number.POSITIVE_INFINITY;
   const byFreshness = (a: SignalSymbol, b: SignalSymbol) =>
+    (age15(a) === age15(b) ? 0 : age15(a) < age15(b) ? -1 : 1) ||
     (a.setup?.minutes_ago ?? 0) - (b.setup?.minutes_ago ?? 0) ||
     (a.selection_rank ?? 1e9) - (b.selection_rank ?? 1e9);
   const majors = symbols.filter((s) => s.group === "majors");
@@ -58,7 +62,7 @@ export function SignalsPanel() {
           </TabsList>
           {stale ? <StaleBadge reason="The latest refresh failed; showing the last data" /> : null}
           <span className="text-xs text-muted-foreground">
-            FGI Replica V3 · closed bars only · {hiddenNeutral} neutral hidden
+            FGI Replica V3 events · closed bars only · {hiddenNeutral} without a recent signal hidden
           </span>
           {data?.updated_at ? (
             <span className="ml-auto text-[11px] text-muted-foreground">
@@ -90,8 +94,8 @@ export function SignalsPanel() {
                       title="No long entries right now"
                       hint={
                         <>
-                          Needs a fresh BUY/bullT on 5m (0-5 bars) or 15m (0-2 bars) and a bullish 1h event within 10
-                          bars, both with M trend Up. Next run <TimeText iso={nextRun} />.
+                          Lists coins with a BUY, bullT or TD bull on the last 3 closed 15m bars or the last 2
+                          closed 1h bars. Next run <TimeText iso={nextRun} />.
                         </>
                       }
                     />
@@ -107,8 +111,8 @@ export function SignalsPanel() {
                       title="No short entries right now"
                       hint={
                         <>
-                          Needs a fresh SELL/bearT on 5m (0-5 bars) or 15m (0-2 bars) and a bearish 1h event within 10
-                          bars, both with M trend Down. Next run <TimeText iso={nextRun} />.
+                          Lists coins with a SELL, bearT or TD bear on the last 3 closed 15m bars or the last 2
+                          closed 1h bars. Next run <TimeText iso={nextRun} />.
                         </>
                       }
                     />

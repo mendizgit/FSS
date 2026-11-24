@@ -16,7 +16,16 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from tss.agents.base import is_db_unreachable
 from tss.api import ws as ws_routes
-from tss.api.routes import classification, discovery, flags, movers, news, paper, signals, status
+from tss.api.routes import (
+    classification,
+    discovery,
+    flags,
+    macd_paper,
+    movers,
+    news,
+    signals,
+    status,
+)
 from tss.api.routes import config as config_routes
 from tss.core.errors import TSSError
 from tss.core.logging import configure_logging, get_logger
@@ -143,9 +152,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         movers,
         news,
         signals,
-        paper,
         config_routes,
         flags,
+        macd_paper,
     ):
         app.include_router(module.router, prefix="/api")
     app.include_router(ws_routes.router)

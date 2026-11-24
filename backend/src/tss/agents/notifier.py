@@ -72,7 +72,6 @@ class NotifierAgent(BaseAgent):
                     symbol=row.symbol,
                     bias=row.bias,
                     trigger_timeframe=row.trigger_timeframe,
-                    score=row.score,
                     factors=row.factors,
                     trigger_bar_close_time=row.trigger_bar_close_time,
                     against_htf=row.against_htf,

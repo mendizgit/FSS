@@ -5,6 +5,7 @@ from __future__ import annotations
 NEWS = "news"
 TELEGRAM = "telegram"
 RUN = "run"  # dashboard Pause / Start override; updated_at decides when it expires
+HOLD = "hold"  # dashboard Stop: no expiry, system stays stopped until Start
 RESTART = "restart"  # dashboard full-system restart request; updated_at = request time
 KEYS = (NEWS, TELEGRAM)
 

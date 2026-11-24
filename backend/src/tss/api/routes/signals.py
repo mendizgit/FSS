@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tss.api.deps import get_config, get_session
 from tss.api.schemas.models import (
     RecentEventOut,
+    SetupHitOut,
     SetupOut,
     SignalRowOut,
     SignalsOut,
@@ -31,10 +32,21 @@ def setup_out(setup: Setup | None) -> SetupOut | None:
     return SetupOut(
         bias=setup.bias,
         trigger_timeframe=setup.trigger_timeframe,
-        score=setup.score,
-        factors=setup.factors,
+        trigger_event=setup.trigger.event,
+        hits=[
+            SetupHitOut(
+                timeframe=h.timeframe,
+                event=h.event,
+                bars_ago=h.bars_ago,
+                minutes_ago=h.minutes_ago,
+                bar_close_time=h.bar_close_time,
+                against_htf=h.against_htf,
+            )
+            for h in setup.hits
+        ],
         against_htf=setup.against_htf,
         minutes_ago=setup.minutes_ago,
+        bar_close_time=setup.trigger_bar_close_time,
     )
 
 
@@ -84,7 +96,7 @@ async def signals_latest(
             group="majors" if symbol in majors else "momentum",
             pinned=symbol in pinned,
             selection_rank=ranks.get(symbol),  # >= 1000: pool symbol outside the selection
-            setup=setup_out(classify(views.get(symbol, []))),
+            setup=setup_out(classify(views.get(symbol, []), cfg.thresholds.signals.windows)),
             rows=sorted(items, key=lambda x: order.get(x.timeframe, 99)),
         )
         for symbol, items in by_symbol.items()

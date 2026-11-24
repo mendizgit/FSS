@@ -7,9 +7,9 @@ import type {
   ClassificationResponse,
   DiscoveryResponse,
   HistoryResponse,
+  MacdPaperResponse,
   MoversResponse,
   NewsResponse,
-  PaperResponse,
   SignalsResponse,
   StatusResponse,
   WindowId,
@@ -19,6 +19,14 @@ export function useStatus() {
   return useQuery({
     queryKey: ["status"],
     queryFn: ({ signal }) => apiGet<StatusResponse>("/status", signal),
+  });
+}
+
+export function useMacdPaper() {
+  return useQuery({
+    queryKey: ["macd-paper"],
+    queryFn: ({ signal }) => apiGet<MacdPaperResponse>("/macd-paper?limit=50", signal),
+    refetchInterval: 30_000,
   });
 }
 
@@ -71,17 +79,6 @@ export function useSignals() {
   });
 }
 
-export type PaperStrategy = "v4" | "fgi";
-
-export function usePaper(strategy: PaperStrategy = "v4") {
-  return useQuery({
-    queryKey: ["paper", strategy],
-    queryFn: ({ signal }) =>
-      apiGet<PaperResponse>(strategy === "fgi" ? "/paper-fgi" : "/paper", signal),
-    refetchInterval: 30_000,
-  });
-}
-
 export function useSetFlag() {
   const client = useQueryClient();
   return useMutation({
@@ -102,8 +99,8 @@ export function useRestart() {
 export function useSetRun() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (enabled: boolean) =>
-      apiPost<{ paused: boolean; manual: boolean; reason: string | null }>("/control/run", { enabled }),
+    mutationFn: ({ enabled, hold = false }: { enabled: boolean; hold?: boolean }) =>
+      apiPost<{ paused: boolean; manual: boolean; reason: string | null }>("/control/run", { enabled, hold }),
     onSuccess: () => client.invalidateQueries({ queryKey: ["status"] }),
   });
 }

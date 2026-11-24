@@ -429,32 +429,24 @@ async def scenario_setups(cfg: AppConfig) -> None:
             )
         await ses.commit()
 
-    async def put(symbol: str, side: str | None, stoch: int | None = None) -> None:
-        """15m row carries the base entry (SAR + score); the 5m row carries the StochRSI side."""
-        long, short = side == "long", side == "short"
-        if stoch is None:
-            stoch = 1 if long else -1
+    async def put(symbol: str, side: str | None, ago: int = 0, tf15: bool = True) -> None:
+        """The newest event of the 15m row (BULL_T long / BEAR_T short, `ago` bars back)."""
+        event = {"long": "BULL_T", "short": "BEAR_T"}.get(side or "", "NONE")
         async with c.deps.session_factory() as ses:
             await ses.execute(Signal.__table__.delete().where(Signal.symbol == symbol))
             for tf in ("5m", "15m", "1h"):
+                hit = tf == "15m" and tf15 and side is not None
                 ses.add(
                     Signal(
                         symbol=symbol,
                         timeframe=tf,
                         bar_close_time=t0,
                         m_trend="UP",
-                        last_event="NONE",
-                        bars_ago=None,
-                        against_htf=None,
+                        last_event=event if hit else "NONE",
+                        bars_ago=ago if hit else None,
+                        against_htf=False if hit else None,
                         computed_at=now,
                         htf_dir=-1,
-                        long_score=4 if long else 1,
-                        short_score=4 if short else 1,
-                        long_factors="ST,1H,EMA,DIV" if long else "",
-                        short_factors="ST,1H,EMA,DIV" if short else "",
-                        entry_long=long,
-                        entry_short=short,
-                        stoch_dir=stoch if tf == "5m" else None,
                     )
                 )
             await ses.commit()
@@ -479,13 +471,14 @@ async def scenario_setups(cfg: AppConfig) -> None:
         set(st) == {"AAA_USDT"}
         and st["AAA_USDT"].bias == "long"
         and st["AAA_USDT"].notified_at is not None
-        and st["AAA_USDT"].score == 4
-        and st["AAA_USDT"].factors == "ST,1H,EMA,DIV"
+        and st["AAA_USDT"].score == 1
+        and st["AAA_USDT"].trigger_event == "BULL_T"
+        and st["AAA_USDT"].factors == "15m bullT 0"
         and meta["baseline"] is True,
         str(meta),
     )
     check(
-        "a pool-only symbol (no selection rank) is evaluated; trigger is the 15m entry",
+        "a pool-only symbol (no selection rank) is evaluated; trigger is the 15m event",
         st["AAA_USDT"].trigger_timeframe == "15m",
     )
 
@@ -502,21 +495,23 @@ async def scenario_setups(cfg: AppConfig) -> None:
     )
     check("same entries on the next run: nothing new", (await run(now))["new"] == 0)
 
-    await put("BBB_USDT", "short", stoch=1)  # StochRSI K above D: the 5m gate closes
+    await put("BBB_USDT", "short", ago=3)  # 4th closed 15m bar back: outside the 3-bar window
     await run(now)
-    check("StochRSI disagreeing ends the entry", not (await state())["BBB_USDT"].active)
-    await put("BBB_USDT", "short", stoch=-1)
+    check(
+        "an event older than the window ends the candidate", not (await state())["BBB_USDT"].active
+    )
+    await put("BBB_USDT", "short", ago=2)  # still inside the window
     meta = await run(now + timedelta(minutes=5))
     st = await state()
     check(
-        "it returns 5 min later: reactivated, NOT alerted again (30-minute cooldown, per side)",
+        "listed again 5 min later: reactivated, NOT alerted again (30-minute cooldown, per side)",
         st["BBB_USDT"].active and st["BBB_USDT"].notified_at is not None and meta["new"] == 0,
         str(meta),
     )
 
     await put("BBB_USDT", None)
     await run(now + timedelta(minutes=10))
-    await put("BBB_USDT", "short", stoch=-1)
+    await put("BBB_USDT", "short")
     meta = await run(now + cooldown + timedelta(minutes=5))
     st = await state()
     check(
@@ -525,7 +520,7 @@ async def scenario_setups(cfg: AppConfig) -> None:
         str(meta),
     )
 
-    await put("AAA_USDT", "short", stoch=-1)
+    await put("AAA_USDT", "short")
     meta = await run(now + cooldown + timedelta(minutes=10))
     st = await state()
     check(
