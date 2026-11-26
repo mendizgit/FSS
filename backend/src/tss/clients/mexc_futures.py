@@ -71,6 +71,7 @@ class ContractSpec:
     min_vol: float
     maker: float
     taker: float
+    zones: tuple[str, ...] = ()  # MEXC conceptPlate (market zones), used by the denylist
 
 
 class MexcFuturesClient:
@@ -113,6 +114,7 @@ class MexcFuturesClient:
                     float(d["minVol"]),
                     float(d["makerFeeRate"]),
                     float(d["takerFeeRate"]),
+                    tuple(str(z) for z in d.get("conceptPlate") or ()),
                 )
             except (KeyError, TypeError, ValueError):
                 continue

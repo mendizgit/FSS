@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from tss.domain import macd_engine as bt
@@ -165,3 +167,64 @@ def test_stop_entry_gap_fills_at_open_with_slippage() -> None:
     eng.process_arm(sy, sy.arm, 1, BASE + 1)
     assert sy.pos is not None
     assert sy.pos.entry == pytest.approx(97.0 - 0.01)  # open minus 1 tick slippage
+
+
+def _setup() -> m.Setup:
+    return m.Setup(m.REG_BULL, 1, 0, 105.0, 1, 99.5, 1, False, False)
+
+
+def _stop_out(eng: object, sy: object, k: int) -> None:
+    pos = long_pos(sy)
+    sy.pos, eng.pos_sym = pos, sy
+    eng.close_all(sy, pos, 99.0, False, "SL", BASE + k)
+
+
+def test_cooldown_skips_symbol_after_n_stops_and_resets_next_day() -> None:
+    sy = mk_sym([100.0] * 3, [100.5] * 3, [99.5] * 3)
+    eng = bt.Engine([sy], replace(PRM, cooldown_stops=2, require_level=False), False)
+    eng.day = BASE // 1440
+    _stop_out(eng, sy, 0)
+    assert eng.try_arm(sy, _setup(), 1, BASE + 1, None) != m.COOLDOWN  # 1 stop: still allowed
+    _stop_out(eng, sy, 1)
+    assert sy.stop_n == 2
+    assert eng.try_arm(sy, _setup(), 2, BASE + 2, None) == m.COOLDOWN
+    eng.day += 1  # next trading day: the count no longer applies
+    assert eng.try_arm(sy, _setup(), 2, BASE + 2, None) != m.COOLDOWN
+
+
+def test_cooldown_counts_only_sl_and_survives_state_restore() -> None:
+    sy = mk_sym([100.0] * 3, [100.5] * 3, [99.5] * 3)
+    eng = bt.Engine([sy], replace(PRM, cooldown_stops=2, require_level=False), False)
+    eng.day = BASE // 1440
+    pos = long_pos(sy)
+    sy.pos, eng.pos_sym = pos, sy
+    eng.close_all(sy, pos, 100.0, False, "BE", BASE)  # breakeven is not a stop
+    assert sy.stop_n == 0
+    _stop_out(eng, sy, 1)
+    state = eng.dump_state()
+    sy2 = mk_sym([100.0] * 3, [100.5] * 3, [99.5] * 3)
+    eng2 = bt.Engine([sy2], replace(PRM, cooldown_stops=2, require_level=False), False)
+    eng2.restore_state(state)
+    assert (sy2.stop_day, sy2.stop_n) == (eng.day, 1)
+
+
+def test_cooldown_off_by_default() -> None:
+    sy = mk_sym([100.0] * 3, [100.5] * 3, [99.5] * 3)
+    eng = bt.Engine([sy], replace(PRM, require_level=False), False)
+    eng.day = BASE // 1440
+    for k in range(3):
+        _stop_out(eng, sy, k)
+    assert eng.try_arm(sy, _setup(), 2, BASE + 2, None) != m.COOLDOWN
+
+
+def test_min_stop_pct_skips_tight_stops(monkeypatch: pytest.MonkeyPatch) -> None:
+    sy = mk_sym([100.0] * 3, [100.5] * 3, [99.5] * 3)
+    prm = replace(PRM, min_stop_pct=0.005, require_level=False)
+    eng = bt.Engine([sy], prm, False)
+    eng.day = BASE // 1440
+    tight = m.Plan(100.0, 99.7, 102.0, 105.0, 2.0)  # 0.3 % stop
+    wide = m.Plan(100.0, 99.0, 102.0, 105.0, 2.0)  # 1.0 % stop
+    monkeypatch.setattr(m, "make_plan", lambda *a, **k: tight)
+    assert eng.try_arm(sy, _setup(), 1, BASE + 1, None) == m.STOP_TIGHT
+    monkeypatch.setattr(m, "make_plan", lambda *a, **k: wide)
+    assert eng.try_arm(sy, _setup(), 1, BASE + 1, None) != m.STOP_TIGHT

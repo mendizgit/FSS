@@ -28,6 +28,7 @@ Abbreviations: Arch = `SYSTEM_ARCHITECTURE.md`, BP = `FEATURE_BLUEPRINT.md`, ER 
 | F12 Movers | F12 | §5.2 (daily_opens), §5.6, §10, §11 | sk/market-data-agents, sk/ui-design |
 
 ## Read only when needed
+- `PLANS.md` — short overview of previous plans, the running setups and the MACD paper-trading setup. Read for strategy or paper-trading questions; details are in `MEMORY.md`.
 - `PROJECT_GUIDELINES.md` — on the first session, or when a rule question arises.
 - `PROJECT_STRUCTURE.md` — when creating a new file or folder. Use the MEMORY.md `Code map` to find existing code.
 - `EXECUTION_RULES.md` — §2 (gating), §7 (missing data), §12 (validation), §16 (ask-before), §19 (memory) as relevant.

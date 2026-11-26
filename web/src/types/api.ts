@@ -228,6 +228,29 @@ export interface MacdOrder {
   risk_usd: number | null;
 }
 
+export interface MacdCopyStats {
+  trades: number;
+  wins: number;
+  net_usdt: number;
+  profit_factor: number | null;
+  net_without_best_usdt: number;
+  max_drawdown_usdt: number;
+  fees_usdt: number;
+}
+
+export interface MacdShadow {
+  block_min: number;
+  started_at: string | null;
+  start_equity: number | null;
+  equity: number | null;
+  live: MacdCopyStats | null;
+  shadow: MacdCopyStats | null;
+  days: number;
+  review_min_days: number;
+  review_min_live_trades: number;
+  review_ready: boolean;
+}
+
 export interface MacdPaperResponse {
   enabled: boolean;
   in_window: boolean;
@@ -245,4 +268,5 @@ export interface MacdPaperResponse {
   recent: MacdTrade[];
   skips: Record<string, number>;
   cancels: Record<string, number>;
+  shadow: MacdShadow | null;
 }

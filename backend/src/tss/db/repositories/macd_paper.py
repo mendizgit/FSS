@@ -9,18 +9,30 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tss.db.models.macd_paper import MacdPaperState, MacdPaperTrade
+from tss.db.models.macd_paper import MacdPaperState, MacdPaperTrade, MacdShadowTrade
+from tss.domain.macd_engine import DATA_GAP
+
+LIVE_STATE_ID = 1
+SHADOW_STATE_ID = 2
 
 
-async def load_state(session: AsyncSession) -> tuple[dict[str, Any], int] | None:
-    row = await session.get(MacdPaperState, 1)
+async def load_state(
+    session: AsyncSession, state_id: int = LIVE_STATE_ID
+) -> tuple[dict[str, Any], int] | None:
+    row = await session.get(MacdPaperState, state_id)
     return None if row is None else (row.state, row.last_minute)
 
 
 async def save_state(
-    session: AsyncSession, state: dict[str, Any], last_minute: int, now: datetime
+    session: AsyncSession,
+    state: dict[str, Any],
+    last_minute: int,
+    now: datetime,
+    state_id: int = LIVE_STATE_ID,
 ) -> None:
-    stmt = insert(MacdPaperState).values(id=1, updated_at=now, last_minute=last_minute, state=state)
+    stmt = insert(MacdPaperState).values(
+        id=state_id, updated_at=now, last_minute=last_minute, state=state
+    )
     stmt = stmt.on_conflict_do_update(
         index_elements=[MacdPaperState.id],
         set_={"updated_at": now, "last_minute": last_minute, "state": state},
@@ -73,3 +85,22 @@ async def totals(session: AsyncSession) -> tuple[int, int, float, float]:
     )
     n, w, pnl, fees = (await session.execute(stmt)).one()
     return int(n), int(w), float(pnl), float(fees)
+
+
+async def insert_shadow_trades(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
+    for r in rows:  # idempotent on (symbol, entry_at)
+        await session.execute(insert(MacdShadowTrade).values(r).on_conflict_do_nothing())
+
+
+async def trade_results_since(
+    session: AsyncSession, since: datetime, shadow: bool
+) -> list[tuple[float, float]]:
+    """(net pnl, fees) of one copy's trades entered at or after `since`, in exit order.
+    DATA_GAP exits are left out: their result is not a strategy result."""
+    t = MacdShadowTrade if shadow else MacdPaperTrade
+    stmt = (
+        select(t.pnl_usdt, t.fees_usdt)
+        .where(t.entry_at >= since, t.exit_reason != DATA_GAP)
+        .order_by(t.exit_at, t.id)
+    )
+    return [(float(p), float(f)) for p, f in (await session.execute(stmt)).all()]

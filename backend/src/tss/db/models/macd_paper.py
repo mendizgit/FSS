@@ -16,12 +16,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from tss.db.base import Base, UTCDateTime
 
 
-class MacdPaperTrade(Base):
-    __tablename__ = "macd_paper_trades"
-    __table_args__ = (
-        UniqueConstraint("symbol", "entry_at", name="uq_macd_paper_trade"),
-        Index("ix_macd_paper_trades_exit_at", "exit_at"),
-    )
+class _TradeColumns:
+    """Columns shared by the live and the shadow trade tables."""
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     symbol: Mapped[str] = mapped_column(String(32))
@@ -36,7 +32,7 @@ class MacdPaperTrade(Base):
     exit_at: Mapped[datetime] = mapped_column(UTCDateTime)
     entry_price: Mapped[float] = mapped_column(Float)
     exit_price: Mapped[float] = mapped_column(Float)
-    exit_reason: Mapped[str] = mapped_column(String(8))  # SL / BE / TP1 / TP2 / EOD
+    exit_reason: Mapped[str] = mapped_column(String(8))  # SL / BE / TP1 / TP2 / EOD / DATA_GAP
     risk_usd: Mapped[float] = mapped_column(Float)
     rr_plan: Mapped[float] = mapped_column(Float)
     lev_req: Mapped[float] = mapped_column(Float)
@@ -46,10 +42,28 @@ class MacdPaperTrade(Base):
     r_multiple: Mapped[float] = mapped_column(Float)
 
 
+class MacdPaperTrade(_TradeColumns, Base):
+    __tablename__ = "macd_paper_trades"
+    __table_args__ = (
+        UniqueConstraint("symbol", "entry_at", name="uq_macd_paper_trade"),
+        Index("ix_macd_paper_trades_exit_at", "exit_at"),
+    )
+
+
+class MacdShadowTrade(_TradeColumns, Base):
+    """Closed trades of the shadow copy (session-open filter on). Never mixed with live totals."""
+
+    __tablename__ = "macd_shadow_trades"
+    __table_args__ = (
+        UniqueConstraint("symbol", "entry_at", name="uq_macd_shadow_trade"),
+        Index("ix_macd_shadow_trades_exit_at", "exit_at"),
+    )
+
+
 class MacdPaperState(Base):
     __tablename__ = "macd_paper_state"
 
-    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)  # always 1
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)  # 1 = live, 2 = shadow
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
     last_minute: Mapped[int] = mapped_column(BigInteger)  # last processed 1m bar (epoch minute)
     state: Mapped[dict[str, Any]] = mapped_column(JSONB)

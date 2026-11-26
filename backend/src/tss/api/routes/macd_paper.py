@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -13,6 +14,7 @@ from tss.api.deps import get_config, get_session
 from tss.core.settings import AppConfig
 from tss.core.time import utc_now
 from tss.db.repositories import macd_paper as repo
+from tss.domain.paper_compare import CopyStats, copy_stats
 
 router = APIRouter()
 
@@ -48,6 +50,31 @@ class MacdOrderOut(BaseModel):
     risk_usd: float | None = None
 
 
+class MacdCopyStatsOut(BaseModel):
+    trades: int
+    wins: int
+    net_usdt: float
+    profit_factor: float | None
+    net_without_best_usdt: float
+    max_drawdown_usdt: float
+    fees_usdt: float
+
+
+class MacdShadowOut(BaseModel):
+    """Live vs shadow (session-open filter on), both counted from the shadow start."""
+
+    block_min: int
+    started_at: datetime | None
+    start_equity: float | None
+    equity: float | None
+    live: MacdCopyStatsOut | None
+    shadow: MacdCopyStatsOut | None
+    days: int
+    review_min_days: int
+    review_min_live_trades: int
+    review_ready: bool
+
+
 class MacdPaperOut(BaseModel):
     enabled: bool
     in_window: bool
@@ -65,6 +92,50 @@ class MacdPaperOut(BaseModel):
     recent: list[MacdTradeOut]
     skips: dict[str, int]
     cancels: dict[str, int]
+    shadow: MacdShadowOut | None
+
+
+def _stats_out(s: CopyStats) -> MacdCopyStatsOut:
+    return MacdCopyStatsOut(**asdict(s))
+
+
+async def _shadow(session: AsyncSession, cfg: AppConfig, now: datetime) -> MacdShadowOut | None:
+    c = cfg.thresholds.macd_paper
+    sc = c.shadow
+    if not sc.enabled:
+        return None
+    out = MacdShadowOut(
+        block_min=sc.session_open_block_min,
+        started_at=None,
+        start_equity=None,
+        equity=None,
+        live=None,
+        shadow=None,
+        days=0,
+        review_min_days=sc.review_min_days,
+        review_min_live_trades=sc.review_min_live_trades,
+        review_ready=False,
+    )
+    row = await repo.load_state(session, repo.SHADOW_STATE_ID)
+    if row is None:
+        return out
+    state = row[0]
+    started = datetime.fromisoformat(state["shadow_meta"]["started_at"])
+    live = copy_stats(await repo.trade_results_since(session, started, shadow=False))
+    shadow = copy_stats(await repo.trade_results_since(session, started, shadow=True))
+    offset = c.window_utc_minutes()[0]
+    # trading-day boundaries passed since the start (the partial first day does not count)
+    days = (int(now.timestamp()) // 60 - offset) // 1440 - (
+        int(started.timestamp()) // 60 - offset
+    ) // 1440
+    days = max(0, days - 1)
+    out.started_at = started
+    out.start_equity = state["shadow_meta"]["start_equity"]
+    out.equity = state["equity"]
+    out.live, out.shadow = _stats_out(live), _stats_out(shadow)
+    out.days = days
+    out.review_ready = live.trades >= sc.review_min_live_trades and days >= sc.review_min_days
+    return out
 
 
 def _orders(state: dict[str, Any]) -> list[MacdOrderOut]:
@@ -152,4 +223,5 @@ async def macd_paper(
         ],
         skips=state.get("skips", {}),
         cancels=state.get("cancels", {}),
+        shadow=await _shadow(session, cfg, now),
     )

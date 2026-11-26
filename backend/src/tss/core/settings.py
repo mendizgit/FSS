@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -95,6 +96,16 @@ class ArchiveCfg(_Strict):
     keep_known: bool = True  # also keep syncing every symbol already archived (False = pool only)
 
 
+class MacdShadowCfg(_Strict):
+    """Second paper copy with the session-open filter, compared against the live paper copy.
+    It never changes what the live copy does."""
+
+    enabled: bool = False
+    session_open_block_min: int = Field(default=60, gt=0, le=240)
+    review_min_live_trades: int = Field(default=100, gt=0)  # live trades since the shadow start
+    review_min_days: int = Field(default=7, gt=0)  # trading days since the shadow start
+
+
 class MacdPaperCfg(_Strict):
     """MACD triple-divergence paper test (dummy money, simulation only). Strategy rules are the
     spec defaults in domain/macd_triple_div.py; only the run settings live here."""
@@ -112,8 +123,11 @@ class MacdPaperCfg(_Strict):
     slippage_ticks: int = Field(default=1, ge=0)
     require_level: bool = True
     runner_mode: bool = False
+    stop_cooldown: int = Field(default=0, ge=0)  # SL exits per symbol per day before it is skipped
+    min_stop_pct: float = Field(default=0.0, ge=0)  # skip setups with entry-to-SL below this share
     max_catchup_minutes: int = Field(default=120, gt=0)  # bars replayed after a restart/gap
     concurrency: int = Field(default=5, gt=0, le=10)
+    shadow: MacdShadowCfg = Field(default_factory=MacdShadowCfg)
 
     def window_utc_minutes(self) -> tuple[int, int]:
         """Trading window as (start, end) minutes of the UTC day; end <= start means it wraps
@@ -203,12 +217,24 @@ class Thresholds(_Strict):
     mexc: MexcCfg
 
 
+ZONE_PREFIX = "mc-trade-zone-"
+
+
 class Denylist(_Strict):
     symbols: list[str] = Field(default_factory=list)
     suffixes: list[str] = Field(default_factory=list)  # e.g. tokenized stocks: STOCK_USDT
+    # MEXC `conceptPlate` zones (without the `mc-trade-zone-` prefix) marking stock / ETF / index /
+    # forex / commodity contracts. A contract in any of these zones is denied automatically.
+    zones: list[str] = Field(default_factory=list)
 
-    def is_denied(self, symbol: str) -> bool:
-        return symbol in self.symbols or any(symbol.endswith(s) for s in self.suffixes)
+    def is_denied(self, symbol: str, zones: Iterable[str] = ()) -> bool:
+        if symbol in self.symbols or any(symbol.endswith(s) for s in self.suffixes):
+            return True
+        return self.zone_denied(zones)
+
+    def zone_denied(self, zones: Iterable[str]) -> bool:
+        wanted = {z.lower() for z in self.zones}
+        return any(z.removeprefix(ZONE_PREFIX).lower() in wanted for z in zones)
 
 
 class RssSource(_Strict):

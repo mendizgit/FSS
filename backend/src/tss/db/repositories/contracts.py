@@ -22,6 +22,10 @@ async def upsert_contracts(session: AsyncSession, rows: list[dict[str, Any]]) ->
     return len(rows)
 
 
+async def known_symbols(session: AsyncSession) -> set[str]:
+    return set((await session.execute(select(Contract.symbol))).scalars())
+
+
 async def latest_refresh(session: AsyncSession) -> Any:
     return (await session.execute(select(func.max(Contract.updated_at)))).scalar_one()
 

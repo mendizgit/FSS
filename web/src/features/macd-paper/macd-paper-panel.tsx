@@ -3,6 +3,7 @@
 import { PanelEmpty, PanelError, PanelLoading } from "@/components/layout/states";
 import { Panel } from "@/components/layout/panel";
 import { TimeText } from "@/components/tss/time-text";
+import { ShadowCompare } from "@/features/macd-paper/shadow-compare";
 import { useMacdPaper } from "@/hooks/use-queries";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -58,6 +59,7 @@ export function MacdPaperPanel() {
             />
             <Stat label="Day halt" value={d.halted ?? "none"} cls={d.halted ? "text-warn" : undefined} />
           </div>
+          {d.shadow ? <ShadowCompare data={d.shadow} /> : null}
           {d.orders.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-xs tabular-nums">

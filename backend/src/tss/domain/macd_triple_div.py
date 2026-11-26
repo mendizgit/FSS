@@ -24,6 +24,7 @@ MACD_FAIL = "MACD_FAIL"
 
 NO_ROOM, LOW_RR, LATE = "NO_ROOM", "LOW_RR", "LATE"
 LEVERAGE, MIN_SIZE = "LEVERAGE", "MIN_SIZE"
+COOLDOWN, STOP_TIGHT = "COOLDOWN", "STOP_TIGHT"
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,10 @@ class Params:
     fib_tp2: float = 0.667
     order_ttl: int = 20
     max_reentries: int = 2
+    cooldown_stops: int = (
+        0  # skip a symbol for the rest of the trading day after this many SL (0 = off)
+    )
+    min_stop_pct: float = 0.0  # skip setups whose entry-to-SL distance is below this share of entry
     unit_risk_pct: float = 0.005
     max_units: int = 3
     min_rr: float = 1.0
@@ -62,6 +67,7 @@ class Params:
     fail_window: int = 10
     fail_ratio: float = 0.25
     blackouts_utc: tuple[tuple[int, int], ...] = ((0, 30), (870, 900))  # minutes of UTC day
+    session_block_min: int = 0  # shadow copy only: no arm this long after a session open (0 = off)
 
 
 def window_blackouts(start_hour: int, end_hour: int) -> tuple[tuple[int, int], ...]:

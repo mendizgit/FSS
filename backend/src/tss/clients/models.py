@@ -44,6 +44,7 @@ class ContractDetail(_Payload):
     state: int
     makerFeeRate: OptNum = None
     takerFeeRate: OptNum = None
+    conceptPlate: Annotated[list[str], BeforeValidator(lambda v: v or [])] = []
 
 
 class FuturesTicker(_Payload):

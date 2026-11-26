@@ -36,11 +36,17 @@ class UniverseAgent(BaseAgent):
                 error=exc.message,
             )
 
+        async with self.deps.session_factory() as session:
+            known = await repo.known_symbols(session)
         rows = []
         active = 0
+        new_denied: list[str] = []  # newly listed contracts denied by the zone rule only
         for d in details:
             if d.quoteCoin != quote or d.settleCoin != quote:
                 continue
+            denied = denylist.is_denied(d.symbol, d.conceptPlate)
+            if denied and d.symbol not in known and not denylist.is_denied(d.symbol):
+                new_denied.append(d.symbol)
             row = {
                 "symbol": d.symbol,
                 "base_coin": d.baseCoin,
@@ -51,14 +57,14 @@ class UniverseAgent(BaseAgent):
                 "maker_fee_rate": d.makerFeeRate,
                 "taker_fee_rate": d.takerFeeRate,
                 "zero_fee": zero_fee(d.makerFeeRate, d.takerFeeRate),
-                "denylisted": denylist.is_denied(d.symbol),
+                "denylisted": denied,
                 "pinned": d.symbol in pinned,
                 "updated_at": now,
             }
             if spot_symbols is not None:
                 row["spot_symbol"] = spot_symbol_for(d.baseCoin, quote, spot_symbols)
             rows.append(row)
-            if in_universe(d.quoteCoin, d.settleCoin, d.state, quote, denylist.is_denied(d.symbol)):
+            if in_universe(d.quoteCoin, d.settleCoin, d.state, quote, denied):
                 active += 1
         if active == 0:
             raise DataSourceError(
@@ -68,6 +74,14 @@ class UniverseAgent(BaseAgent):
                 "universe is empty: no enabled USDT contracts in contract/detail",
                 {"detail_count": len(details), "halt": "universe_empty"},
             )
+        if new_denied and known:  # first ever run would list everything: skip the notice
+            self.log.warning(
+                "new stock/ETF/forex contracts auto-denylisted by zone",
+                component=self.name,
+                phase="P1",
+                op="build_universe",
+                symbols=sorted(new_denied),
+            )
         missing_pinned = sorted(pinned - {r["symbol"] for r in rows})
         async with self.deps.session_factory() as session:
             await repo.upsert_contracts(session, rows)
@@ -76,5 +90,9 @@ class UniverseAgent(BaseAgent):
             status=status,
             rows_in=len(details),
             rows_out=len(rows),
-            meta={"active": active, "missing_pinned": missing_pinned},
+            meta={
+                "active": active,
+                "missing_pinned": missing_pinned,
+                "new_auto_denied": sorted(new_denied) if known else [],
+            },
         )

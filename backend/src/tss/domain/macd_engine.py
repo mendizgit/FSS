@@ -22,11 +22,14 @@ from datetime import UTC, datetime
 from typing import Any
 
 from tss.domain import macd_triple_div as m
+from tss.domain.session_open import in_session_open_window
 from tss.indicators import primitives as pr
 from tss.indicators.macd_div import Pivot, at_level, merge_levels, pivots
 from tss.indicators.macd_div import macd as macd_fn
 
 WARMUP_BARS = 1440  # backtest: first test bar = first 1m bar + 1 day (indicator warm-up)
+SESSION_OPEN = "SESSION_OPEN"  # skip reason of the shadow session-open filter
+DATA_GAP = "DATA_GAP"  # exit / cancel reason when missed 1m bars cannot be recovered
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,8 @@ class Sym:
     pos: Pos | None = None
     entries: dict[int, int] = field(default_factory=dict)
     last_exit: dict[int, str] = field(default_factory=dict)
+    stop_day: int = -1  # trading day of the SL count below
+    stop_n: int = 0  # SL exits on stop_day (cooldown rule)
 
 
 def minute(dt: datetime) -> int:
@@ -334,6 +339,10 @@ class Engine:
             }
         )
         sy.last_exit[pos.p1_m] = reason
+        if reason == "SL":
+            if sy.stop_day != self.day:
+                sy.stop_day, sy.stop_n = self.day, 0
+            sy.stop_n += 1
         sy.pos = None
         self.pos_sym = None
 
@@ -468,6 +477,8 @@ class Engine:
             return "MAX_REENTRY"
         if n >= 1 and sy.last_exit.get(key) != "SL":
             return "NOT_AFTER_SL"
+        if prm.cooldown_stops > 0 and sy.stop_day == self.day and sy.stop_n >= prm.cooldown_stops:
+            return m.COOLDOWN
         s = sy.s
         if prm.require_level:
             j = sy.h1_idx.get((T // 60) * 60 - 60)
@@ -487,6 +498,8 @@ class Engine:
         plan = m.make_plan(st, origin, sy.ct.tick, sy.ct.fees, prm)
         if isinstance(plan, str):
             return plan
+        if prm.min_stop_pct > 0 and abs(plan.entry - plan.sl) < prm.min_stop_pct * plan.entry:
+            return m.STOP_TIGHT
         if (s.close[i] <= plan.entry) if st.d < 0 else (s.close[i] >= plan.entry):
             return m.LATE
         sz = m.size_position(
@@ -502,13 +515,16 @@ class Engine:
         )
         if isinstance(sz, str):
             return sz
+        # checked last: it only blocks setups that would otherwise be armed
+        if in_session_open_window(T, prm.session_block_min):
+            return SESSION_OPEN
         return Arm(st, plan, sz, i)
 
     # -- persistence (live paper trader): indices are stored as epoch-minutes
     def dump_state(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for sy in self.syms:
-            if sy.arm is None and sy.pos is None and not sy.entries:
+            if sy.arm is None and sy.pos is None and not sy.entries and not sy.stop_n:
                 continue
             out[sy.name] = {
                 "arm": None
@@ -522,6 +538,8 @@ class Engine:
                 "pos": None if sy.pos is None else _pos_dump(sy, sy.pos),
                 "entries": {str(k): v for k, v in sy.entries.items()},
                 "last_exit": {str(k): v for k, v in sy.last_exit.items()},
+                "stop_day": sy.stop_day,
+                "stop_n": sy.stop_n,
             }
         return {
             "equity": self.equity,
@@ -554,6 +572,7 @@ class Engine:
                 continue
             sy.entries = {int(k): v for k, v in d.get("entries", {}).items()}
             sy.last_exit = {int(k): v for k, v in d.get("last_exit", {}).items()}
+            sy.stop_day, sy.stop_n = d.get("stop_day", -1), d.get("stop_n", 0)
             if d.get("pos"):
                 sy.pos = _pos_load(sy, d["pos"])
                 self.pos_sym = sy
@@ -567,14 +586,28 @@ class Engine:
                     sy.arm = Arm(st, m.Plan(**a["plan"]), m.Sizing(**a["sizing"]), placed)
         return notes
 
+    def _roll_day(self, mm: int) -> None:
+        day = (mm - self.prm.day_offset_min) // 1440
+        if day != self.day:
+            self.day, self.sod, self.day_pnl, self.halted = day, self.equity, 0.0, None
+
+    def resolve_gap(self, sy: Sym, mm: int) -> None:
+        """Bars before `mm` are lost, so what happened to the order cannot be known: close the
+        position at the open of `mm` (the first available price) or cancel the pending order."""
+        self._roll_day(mm)
+        if sy.pos is not None:
+            pos = sy.pos
+            px = sy.o[sy.idx[mm]] - pos.setup.d * self.prm.slippage_ticks * sy.ct.tick
+            self.close_all(sy, pos, px, False, DATA_GAP, mm)
+        elif sy.arm is not None:
+            self.cancel(sy, DATA_GAP)
+
     def step(self, mm: int, detect: bool = True) -> None:
         """Process the closed 1m bar that opened at epoch-minute `mm` for every symbol.
         detect=False (catch-up after a gap) only manages existing orders and positions."""
         if self.halted == "LOSS_CAP" and self.prm.daily_loss_pct <= 0:
             self.halted = None  # cap switched off while a restored state was halted by it
-        day = (mm - self.prm.day_offset_min) // 1440
-        if day != self.day:
-            self.day, self.sod, self.day_pnl, self.halted = day, self.equity, 0.0, None
+        self._roll_day(mm)
         for sy in self.syms:
             i = sy.idx.get(mm)
             if i is None:

@@ -42,3 +42,11 @@ def test_liquidity_gate_boundaries() -> None:
 def test_spot_symbol_mapping() -> None:
     assert spot_symbol_for("BTC", "USDT", {"BTCUSDT"}) == "BTCUSDT"
     assert spot_symbol_for("NEW", "USDT", {"BTCUSDT"}) is None
+
+
+def test_denylist_zone_rule() -> None:
+    deny = Denylist(zones=["tradfi"])
+    assert deny.is_denied("SQQQ_USDT", ["mc-trade-zone-Stock", "mc-trade-zone-tradfi"])
+    assert not deny.is_denied("BTC_USDT", ["mc-trade-zone-mainly"])
+    assert not deny.is_denied("BTC_USDT")
+    assert not Denylist().is_denied("SQQQ_USDT", ["mc-trade-zone-tradfi"])

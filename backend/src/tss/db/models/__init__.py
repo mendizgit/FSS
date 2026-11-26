@@ -2,7 +2,7 @@
 
 from tss.db.models.classification import Classification
 from tss.db.models.contracts import Contract
-from tss.db.models.macd_paper import MacdPaperState, MacdPaperTrade
+from tss.db.models.macd_paper import MacdPaperState, MacdPaperTrade, MacdShadowTrade
 from tss.db.models.market import DailyOpen, Kline15m, MarketSnapshot
 from tss.db.models.momentum import MomentumRanking
 from tss.db.models.movers import MarketMover
@@ -19,6 +19,7 @@ __all__ = [
     "Kline15m",
     "MacdPaperState",
     "MacdPaperTrade",
+    "MacdShadowTrade",
     "MarketMover",
     "MarketSnapshot",
     "MomentumRanking",

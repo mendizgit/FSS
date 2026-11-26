@@ -21,5 +21,89 @@ symbols:                            # commodity / index / gold contracts, levera
   - NVIDIA_USDT
   - MUU_USDT
   - DRAM_USDT
+  # added 2026-11-25 (user): stock / ETF / index / forex / commodity contracts found via MEXC conceptPlate
+  - ALUMINUM_USDT
+  - AMDL_USDT
+  - ANTHROPIC_USDT
+  - ARKK_USDT
+  - AUD_USDT
+  - BITO_USDT
+  - BRL_USDT
+  - BWET_USDT
+  - CHF_USDT
+  - COINBASE_USDT
+  - CSOPSAMSUNG2L_USDT
+  - CSOPSKHYNIX2L_USDT
+  - EIDO_USDT
+  - EUR_USDT
+  - EWJ_USDT
+  - EWT_USDT
+  - EWY_USDT
+  - EWZS_USDT
+  - EWZ_USDT
+  - GBP_USDT
+  - GDX_USDT
+  - GGLL_USDT
+  - GLD_USDT
+  - HK0700_USDT
+  - HK0992_USDT
+  - HK1810_USDT
+  - HK50_USDT
+  - IBB_USDT
+  - IBIT_USDT
+  - IGV_USDT
+  - INDA_USDT
+  - INTW_USDT
+  - IWM_USDT
+  - JP225_USDT
+  - JPY_USDT
+  - KODEX200_USDT
+  - KOSPI_USDT
+  - KSTR_USDT
+  - LGELECTRONICS_USDT
+  - LYTE_USDT
+  - MAGS_USDT
+  - MSTU_USDT
+  - MVLL_USDT
+  - NGAS_USDT
+  - NVDL_USDT
+  - NVD_USDT
+  - OPENAI_USDT
+  - PAXG_USDT
+  - RAM_USDT
+  - ROBINHOOD_USDT
+  - SKDD_USDT
+  - SKUU_USDT
+  - SMH_USDT
+  - SOXX_USDT
+  - SQQQ_USDT
+  - SSPC_USDT
+  - TBT_USDT
+  - TLT_USDT
+  - TMF_USDT
+  - TQQQ_USDT
+  - TRY_USDT
+  - TSLL_USDT
+  - TZA_USDT
+  - UNITREE_USDT
+  - URNM_USDT
+  - USO_USDT
+  - UVXY_USDT
+  - VGT_USDT
+  - VT_USDT
+  - VUG_USDT
+  - VXX_USDT
+  - XBI_USDT
+  - XLE_USDT
+  - XLF_USDT
+  - XLI_USDT
+  - XLK_USDT
+  - XLU_USDT
+  - XLV_USDT
+  - XPD_USDT
+  - XPT_USDT
+  - ZINC_USDT
 suffixes:                           # tokenized stocks (AAPLSTOCK_USDT, ...)
   - STOCK_USDT
+zones:                              # MEXC conceptPlate zones: any contract in one of these is denied automatically
+  - tradfi                          # stocks, ETFs, indices, forex, metals, oil, pre-IPO (new listings are caught)
