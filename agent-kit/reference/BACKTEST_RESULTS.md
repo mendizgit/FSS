@@ -70,3 +70,23 @@ before the setup bar; 7 variants fixed before the run). Detail: `results/s8_macd
 - The mirrored ADX+DI rule keeps about 28 % of trades. PRE is break-even (better than current mainly by trading less),
   LIVE is negative in both snapshots against a positive baseline. Not adopted.
 - No ADX/DI variant beats current rules in all four columns. 1m and 15m ADX not tested.
+
+## 9. MACD 3-unit-only rule vs current rules and session-open filter (2026-11-26)
+
+`backend/research/s9_macd_units3.py` (S7 periods, engine and pinned fee snapshots; 78 symbols; bars before
+2026-11-26 13:00 UTC). With a 04:00 cut-off the LIVE current/filter figures equal S7; PRE differs slightly (78 vs 76
+symbols, likely cause). A setup below 3 units is not armed; a re-anchor below 3 units cancels the order. Net USDT (PF):
+
+| Variant | PRE low-fee | PRE high-fee | LIVE low-fee | LIVE high-fee |
+|---|---|---|---|---|
+| Current rules | -1.56 (1.00) | -132.58 (0.81) | +131.87 (1.63) | +62.59 (1.33) |
+| Session-open filter 60m (shadow) | +96.12 (1.10) | -55.96 (0.93) | +184.00 (1.92) | +107.30 (1.58) |
+| 3 units only | +23.69 (1.04) | -66.33 (0.87) | +213.29 (2.44) | +143.77 (2.08) |
+| 3 units + session filter (extra) | +67.96 (1.12) | -15.44 (0.97) | +234.83 (2.80) | +161.60 (2.39) |
+
+- 3 units only beats current rules on net in all four columns; it is behind the session filter in both PRE columns and
+  ahead in both LIVE columns. PRE net without best trade is negative (-19.83 / -100.25).
+- Current-rules trades by units, PRE: 3u avg R +0.12 / 0.00, PF 1.18 / 0.95; 1u PF 1.24 / 1.02; 2u PF 0.80 / 0.66.
+  The large LIVE lead of 3u (PF 2.63 / 2.14) is not present on earlier data.
+- LIVE is not independent (live results prompted the test). Combined variant is post-hoc. No live change.
+

@@ -40,6 +40,8 @@ class _TradeColumns:
     fees_usdt: Mapped[float] = mapped_column(Float)
     pnl_usdt: Mapped[float] = mapped_column(Float)  # net of fees
     r_multiple: Mapped[float] = mapped_column(Float)
+    # trade plan (Engine.trade_details); NULL for trades closed before it was recorded
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class MacdPaperTrade(_TradeColumns, Base):

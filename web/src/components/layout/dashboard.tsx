@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ClassificationPanel } from "@/features/classification/classification-panel";
 import { MacdPaperPanel } from "@/features/macd-paper/macd-paper-panel";
-import { MoversPanel } from "@/features/movers/movers-panel";
 import { NewsPanel } from "@/features/news/news-panel";
 import { SignalsPanel } from "@/features/signals/signals-panel";
 import { useRestart, useSetFlag, useSetRun, useStatus } from "@/hooks/use-queries";
@@ -22,9 +21,9 @@ let memoryNewsOpen: boolean | null = null; // fallback when localStorage is unav
 function readNewsOpen(): boolean {
   if (memoryNewsOpen !== null) return memoryNewsOpen;
   try {
-    return localStorage.getItem(NEWS_KEY) !== "0";
+    return localStorage.getItem(NEWS_KEY) === "1";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -40,7 +39,7 @@ type MobileTab = "classification" | "market" | "news";
 /** Regions per Arch §11: >=1280 three columns; 768-1279 left + middle, news below; <768 tabs. */
 export function Dashboard() {
   const [tab, setTab] = useState<MobileTab>("classification");
-  const newsOpen = useSyncExternalStore(subscribeNews, readNewsOpen, () => true);
+  const newsOpen = useSyncExternalStore(subscribeNews, readNewsOpen, () => false);
   const toggleNews = () => {
     const next = !newsOpen;
     memoryNewsOpen = next;
@@ -152,7 +151,7 @@ export function Dashboard() {
       <Tabs value={tab} onValueChange={(v) => setTab(v as MobileTab)} className="md:hidden">
         <TabsList className="w-full rounded-none" aria-label="Dashboard sections">
           <TabsTrigger value="classification">Classification</TabsTrigger>
-          <TabsTrigger value="market">Signals / Movers</TabsTrigger>
+          <TabsTrigger value="market">Signals / Test Trading</TabsTrigger>
           <TabsTrigger value="news">News</TabsTrigger>
         </TabsList>
       </Tabs>
@@ -170,9 +169,13 @@ export function Dashboard() {
           <ClassificationPanel />
         </div>
         <div className={cn("min-h-0 min-w-0 flex-col gap-3 md:max-xl:h-[78dvh]", show("market"))}>
-          <SignalsPanel />
-          <MacdPaperPanel />
-          <MoversPanel />
+          {/* equal halves; on phones the page scrolls, so each half gets its own height */}
+          <div className="flex min-h-0 flex-1 flex-col max-md:h-[70dvh] max-md:flex-none">
+            <SignalsPanel />
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col max-md:h-[70dvh] max-md:flex-none">
+            <MacdPaperPanel />
+          </div>
         </div>
         <div className={cn("min-h-0 min-w-0 flex-col md:col-span-2 md:max-xl:h-72 xl:col-span-1", show("news"))}>
           <NewsPanel />

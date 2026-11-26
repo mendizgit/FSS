@@ -390,15 +390,15 @@ There is a single route, `/`. The layout:
 | Region | Content |
 |---|---|
 | **Top** | Status bar: system state; per-agent chips (status, last run IST, duration, rows, selected count, next run); universe/liquid counts; WS indicator |
-| **Left** | Classification panel: pinned BTC/ETH "Market context" rows at the top, then the selected ≤ 20. 1h/4h toggle, sortable table, state badges, flag chips, zero-fee badge, detail drawer with history sparkline. A secondary tab shows the full movers pool (50) with RVOL and gate result. |
-| **Middle** | **Signals** panel (Phase 4; before that it shows a "Signal engine not enabled" module state). Below it, **Market Movers**: Top 10 Gainers \| Top 10 Losers, labelled "Since 00:00 UTC (05:30 IST)". |
-| **Right** | News feed |
+| **Left** | Classification panel: pinned BTC/ETH "Market context" rows at the top, then the selected ≤ 20. 1h/4h toggle, sortable table, state badges, flag chips, zero-fee badge, detail drawer with history sparkline. A second tab shows the full movers pool with RVOL and gate result; a third, **Market movers**, shows Top 10 Gainers \| Top 10 Losers, labelled "Since 00:00 UTC (05:30 IST)". |
+| **Middle** | Two equal-height halves, each scrolling on its own: **Signals** on top, **Test Trading** below (MACD paper account, dummy money: totals, open orders, recent trades, then the shadow comparison). |
+| **Right** | News feed, hidden by default (header "News" button; the choice is remembered per browser) |
 
 **Breakpoints:**
 
 - ≥ 1280 px: 3 columns.
 - 768–1279 px: left + middle, news below.
-- < 768 px: tabs (Classification, Signals/Movers, News).
+- < 768 px: tabs (Classification, Signals/Test Trading, News).
 
 **Other requirements:**
 

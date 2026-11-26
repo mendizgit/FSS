@@ -61,6 +61,7 @@ def trade_row(t: dict[str, Any]) -> dict[str, Any]:
         "fees_usdt": t["fees"],
         "pnl_usdt": t["net"],
         "r_multiple": t["r"],
+        "details": t["details"],
     }
 
 

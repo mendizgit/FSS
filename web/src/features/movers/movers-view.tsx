@@ -1,6 +1,5 @@
 "use client";
 
-import { Panel } from "@/components/layout/panel";
 import { PanelEmpty, PanelError, PanelLoading, PanelWarming, StaleBadge } from "@/components/layout/states";
 import { LiveDayChange } from "@/components/tss/live-day-change";
 import { LivePrice } from "@/components/tss/live-price";
@@ -52,24 +51,22 @@ function MoverList({ title, rows, tone }: { title: string; rows: MoverRow[]; ton
   );
 }
 
-export function MoversPanel() {
+/** Top gainers and losers since the UTC day open (a tab of the Derivatives panel). */
+export function MoversView() {
   const movers = useMovers();
   const data = movers.data;
   const stale = movers.isError && data !== undefined;
   return (
-    <Panel
-      title="Market Movers"
-      subtitle="Since 00:00 UTC (05:30 IST)"
-      badge={stale ? <StaleBadge reason="The latest refresh failed; showing the last data" /> : null}
-      actions={
-        data?.ts ? (
-          <span className="text-[11px] text-muted-foreground">
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5 text-[11px] text-muted-foreground">
+        <span>Since 00:00 UTC (05:30 IST)</span>
+        {stale ? <StaleBadge reason="The latest refresh failed; showing the last data" /> : null}
+        {data?.ts ? (
+          <span className="ml-auto">
             updated <TimeText iso={data.ts} />
           </span>
-        ) : null
-      }
-      className="min-h-0 flex-1"
-    >
+        ) : null}
+      </div>
       {movers.isLoading ? (
         <PanelLoading rows={6} />
       ) : movers.isError && !data ? (
@@ -92,6 +89,6 @@ export function MoversPanel() {
           </div>
         </div>
       )}
-    </Panel>
+    </>
   );
 }

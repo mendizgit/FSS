@@ -36,10 +36,10 @@ export function MacdPaperPanel() {
   ) : null;
   return (
     <Panel
-      title="MACD triple-div paper"
+      title="Test Trading"
       badge={badge}
-      subtitle={d ? `${d.window_utc} · dummy money, no orders` : undefined}
-      className="max-h-[26rem]"
+      subtitle={`MACD triple divergence · dummy money, no orders${d ? ` · ${d.window_utc}` : ""}`}
+      className="flex-1"
     >
       {q.isPending ? (
         <PanelLoading rows={4} />
@@ -59,7 +59,6 @@ export function MacdPaperPanel() {
             />
             <Stat label="Day halt" value={d.halted ?? "none"} cls={d.halted ? "text-warn" : undefined} />
           </div>
-          {d.shadow ? <ShadowCompare data={d.shadow} /> : null}
           {d.orders.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-xs tabular-nums">
@@ -132,6 +131,7 @@ export function MacdPaperPanel() {
           ) : (
             <PanelEmpty title="No closed trades yet" hint="Trades appear here after they close." />
           )}
+          {d.shadow ? <ShadowCompare data={d.shadow} /> : null}
         </div>
       )}
     </Panel>

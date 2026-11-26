@@ -66,6 +66,14 @@ class Pos:
     fees: float = 0.0
     reason: str = ""
     sl_moved: bool = False
+    # taken at the fill, while the setup bar indices are valid (0 = unknown: older state)
+    armed_m: int = 0  # bar whose close placed (or re-anchored) the order
+    x_m: int = 0  # bar of the extreme price X
+    a_m: int = 0  # bar of the opposite extreme A
+
+
+def _iso(mm: int) -> str | None:
+    return datetime.fromtimestamp(mm * 60, UTC).isoformat() if mm > 0 else None
 
 
 @dataclass
@@ -287,6 +295,35 @@ class Engine:
         sy.arm = None
         self.cancels[reason] += 1
 
+    def trade_details(self, sy: Sym, pos: Pos) -> dict[str, Any]:
+        """The plan behind a closed trade, for later analysis; nothing reads it back. Times are
+        1m bar opens in UTC. Fee rates are the ones used at the close (as for fees and P&L)."""
+        plan, sz, ct = pos.plan, pos.sizing, sy.ct
+        return {
+            "plan_entry": plan.entry,
+            "plan_sl": plan.sl,
+            "tp1": plan.tp1,
+            "tp2": plan.tp2,
+            "final_sl": pos.sl,
+            "sl_moved": pos.sl_moved,
+            "be_trigger_r": self.prm.be_trigger_r,
+            "runner_mode": self.prm.runner_mode,
+            "slippage_ticks": self.prm.slippage_ticks,
+            "contracts": sz.contracts,
+            "qty": sz.qty,
+            "notional_usdt": sz.notional,
+            "contract_size": ct.size,
+            "tick": ct.tick,
+            "fee_maker": ct.fees.maker,
+            "fee_taker": ct.fees.taker,
+            "armed_bar_at": _iso(pos.armed_m),
+            "p1_bar_at": _iso(pos.p1_m),
+            "x_price": pos.setup.x,
+            "x_bar_at": _iso(pos.x_m),
+            "a_price": pos.setup.a,
+            "a_bar_at": _iso(pos.a_m),
+        }
+
     # -- accounting
     def realize(self, sy: Sym, pos: Pos, price: float, qty: float, limit: bool) -> None:
         d, fees = pos.setup.d, sy.ct.fees
@@ -336,6 +373,7 @@ class Engine:
                 "rr_plan": pos.plan.rr,
                 "risk_usd": pos.sizing.risk_usd,
                 "lev": pos.sizing.lev_req,
+                "details": self.trade_details(sy, pos),
             }
         )
         sy.last_exit[pos.p1_m] = reason
@@ -421,6 +459,9 @@ class Engine:
             qty_left=arm.sizing.qty,
             entry_m=m_,
             p1_m=pkey,
+            armed_m=sy.mins[arm.placed],
+            x_m=sy.mins[arm.setup.xi],
+            a_m=sy.mins[arm.setup.a_idx],
             r_dist=abs(fill - arm.plan.sl),
         )
         sy.arm, sy.pos, self.pos_sym = None, pos, sy

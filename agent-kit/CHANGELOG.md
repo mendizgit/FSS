@@ -1,5 +1,11 @@
 # Agent Kit Changelog
 
+## 2026-11-26 (user-approved dashboard layout B)
+- Market Movers moved from the middle column to a third tab of the Derivatives panel. Middle column = Signals and Test Trading (renamed MACD paper panel) at equal height; its shadow comparison now sits below recent trades. News panel is hidden by default (a stored per-browser choice still wins). Arch §11 updated.
+
+## 2026-11-26 (user-approved: save the MACD paper trade plan; no trading-rule change)
+- Nullable JSONB `details` on `macd_paper_trades` and `macd_shadow_trades` (migration e7c1b4a9d230; earlier rows stay NULL). Keys: plan_entry, plan_sl, tp1, tp2, final_sl, sl_moved, be_trigger_r, runner_mode, slippage_ticks, contracts, qty, notional_usdt, contract_size, tick, fee_maker, fee_taker (rates at close), armed_bar_at, p1_bar_at, x_price, x_bar_at, a_price, a_bar_at. `*_bar_at` = 1m bar open, UTC; armed_bar_at = bar whose close placed or re-anchored the order. Nothing reads the field back; no API or dashboard change. A position opened before this change closes with the three armed/x/a times NULL.
+
 ## v1.3.5 — 2026-10-07 (user-approved: pool-wide signals, setup alerts, dashboard Pause/Start)
 - Signals are back on normal candles (`agents/signal.py`; HA files kept unused). The signal engine now evaluates the WHOLE movers pool (non-pinned `momentum_rankings` rows) plus `signals.majors`, not only the momentum selection. Signal cron is every 5 min at +5 s (was +20 s); the pipeline still runs it once more at :00/:15/:30/:45 after it saves the new selection.
 - Long / Short setups (`domain/setups.py`, shared by API and alerts): Long = 5m (event 0-5 bars) or 15m (0-2 bars) with M trend Up and a BUY/bullT, plus 1h M trend Up with a BUY/bullT 0-10 bars ago; Short mirrored. Both/neither = no setup (dropped). The 4H trend is informational only (never a filter). `/api/signals/latest` adds `setup` per symbol and `recent_events` per row (stored BUY/SELL/BULL_T/BEAR_T of the last 11 h plus the row's own newest event). Dashboard tabs: Longs / Shorts (pool, majors excluded) / Majors; fresh badge; with/against-4H marker.

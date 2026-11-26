@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { PanelEmpty, PanelError, PanelLoading, StaleBadge } from "@/components/layout/states";
 import { TimeText } from "@/components/tss/time-text";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { MoversView } from "@/features/movers/movers-view";
 import { useClassification, useDiscovery, useStatus } from "@/hooks/use-queries";
 import type { WindowId } from "@/types/api";
 
@@ -57,6 +58,7 @@ export function ClassificationPanel() {
           <TabsList variant="line" aria-label="Derivatives views">
             <TabsTrigger value="classification">Classification</TabsTrigger>
             <TabsTrigger value="pool">Movers pool ({discovery.data?.pool.length ?? 50})</TabsTrigger>
+            <TabsTrigger value="movers">Market movers</TabsTrigger>
           </TabsList>
           {stale ? <StaleBadge reason="Showing the last data received; the latest refresh failed" /> : null}
           <div className="ml-auto flex items-center gap-3">
@@ -121,6 +123,10 @@ export function ClassificationPanel() {
           ) : (
             <PoolTable rows={discovery.data?.pool ?? []} />
           )}
+        </TabsContent>
+
+        <TabsContent value="movers" className="min-h-0 flex-1 overflow-auto">
+          <MoversView />
         </TabsContent>
       </Tabs>
       <DetailDrawer row={selectedRow} window={window} onClose={() => setSelected(null)} />
