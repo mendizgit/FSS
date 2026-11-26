@@ -1,6 +1,6 @@
 # MEMORY — TSS progress (single file · edit changed lines only · max 150 lines)
 
-updated: 2026-11-26 (S9 3-unit replay; trade `details` saved + deployed; dashboard layout B deployed; no entry/exit rule or config change) | commit: this commit (feat/heikin-ashi, not pushed) | phase: P5 | status: AWAITING_REVIEW
+updated: 2026-11-26 (S9 3-unit replay; trade `details` saved + deployed; dashboard layout B deployed; no entry/exit rule or config change) | commit: 19712e8 (feat/heikin-ashi, not pushed) | phase: P5 | status: AWAITING_REVIEW
 
 ## Next step
 - 2026-11-26 UI LAYOUT B DEPLOYED ~15:56 UTC web only (--no-deps; healthy; user visual check pending) (user: 'approve setup B', News off by default): movers = tab in Derivatives panel (features/movers/movers-view.tsx, movers-panel.tsx removed); Signals + 'Test Trading' 50/50; shadow table below recent trades; News default hidden. web lint/type-check/build ok; headless 1920x1080 screenshot shows equal halves + tab (loading state only, data view NOT seen). NEXT: user checks layout in browser, committed. `next dev` auto-creates web/AGENTS.md + CLAUDE.md (removed).
